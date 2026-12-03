@@ -1,0 +1,22 @@
+PODS:
+  - flutter_mastg_security (1.0.0):
+    - Flutter
+  - Flutter (1.0.0)
+
+DEPENDENCIES:
+  - flutter_mastg_security (from `.symlinks/plugins/flutter_mastg_security/ios`)
+  - Flutter (from `Flutter`)
+
+EXTERNAL SOURCES:
+  flutter_mastg_security:
+    :path: ".symlinks/plugins/flutter_mastg_security/ios"
+  Flutter:
+    :path: Flutter
+
+SPEC CHECKSUMS:
+  flutter_mastg_security: 2641673273fec774733e91e1ecfc619cfd4a22f8
+  Flutter: cabc95a1d2626b1b06e7179b784ebcf0c0cde467
+
+PODFILE CHECKSUM: e30f02f9d1c72c47bb6344a0a748c9d268180865
+
+COCOAPODS: 1.16.2
