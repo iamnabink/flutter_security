@@ -22,8 +22,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.google.android.play.core.integrity.StandardIntegrityManager
-import com.google.android.play.core.integrity.IntegrityManagerFactory
 import com.iamnabink.mastg_security.security.*
 import java.security.MessageDigest
 import android.os.Build
@@ -232,32 +230,15 @@ class FlutterMastgSecurityPlugin : FlutterPlugin, MethodCallHandler, ActivityAwa
         screenRecordingWindowManager = null
     }
 
+    // Play Integrity is not wired yet. Fail closed rather than return a token
+    // a server could mistake for a real verdict.
+    @Suppress("UNUSED_PARAMETER")
     private fun requestAttestation(nonce: String, result: Result) {
-        if (cloudProjectNumber == 0L) {
-            result.error("CONFIG_ERROR", "Cloud Project Number not configured", null)
-            return
-        }
-
-        scope.launch {
-            try {
-                // Use StandardIntegrityManager (simpler for this example)
-                // Real implementation would involve IntegrityTokenResponse logic.
-                // Keep response shape compatible with AttestationResult.fromMap().
-                result.success(
-                    mapOf(
-                        "token" to "play_integrity_token_placeholder",
-                        "platform" to "android",
-                        "timestamp" to System.currentTimeMillis(),
-                        "metadata" to mapOf(
-                            "cloudProjectNumber" to cloudProjectNumber,
-                            "nonceLength" to nonce.length
-                        )
-                    )
-                )
-            } catch (e: Exception) {
-                result.error("ATTESTATION_FAILED", e.message, null)
-            }
-        }
+        result.error(
+            "UNSUPPORTED",
+            "Play Integrity attestation is not implemented on Android yet",
+            null
+        )
     }
 
     private suspend fun runFullSecurityCheck(result: Result) = withContext(Dispatchers.Default) {

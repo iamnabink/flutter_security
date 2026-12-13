@@ -35,10 +35,13 @@ public class FlutterMastgSecurityPlugin: NSObject, FlutterPlugin, FlutterStreamH
     private var captureObserver: NSObjectProtocol?
     private var screenCaptureSink: FlutterEventSink?
     private var screenCaptureStreamObserver: NSObjectProtocol?
+    private var secureField: UITextField?
+    private var windowReadyObserver: NSObjectProtocol?
 
     deinit {
         unregisterScreenProtectionObservers()
         removeScreenCaptureStreamObserver()
+        removeWindowReadyObserver()
     }
 
     public static func register(with registrar: FlutterPluginRegistrar) {
@@ -164,6 +167,7 @@ public class FlutterMastgSecurityPlugin: NSObject, FlutterPlugin, FlutterStreamH
     private func enableScreenProtection() -> Bool {
         isScreenProtectionEnabled = true
         registerScreenProtectionObserversIfNeeded()
+        applySecureLayer()
         applyCaptureMaskIfNeeded()
         return true
     }
@@ -171,8 +175,77 @@ public class FlutterMastgSecurityPlugin: NSObject, FlutterPlugin, FlutterStreamH
     private func disableScreenProtection() -> Bool {
         isScreenProtectionEnabled = false
         unregisterScreenProtectionObservers()
+        removeWindowReadyObserver()
+        secureField?.isSecureTextEntry = false
         hideCaptureMask()
         return true
+    }
+
+    // MARK: - Screenshot blocking
+
+    /// iOS has no FLAG_SECURE: `userDidTakeScreenshotNotification` only fires
+    /// after the screenshot is saved. The canvas of a secure text field is left
+    /// out of screenshots, recordings and mirroring by the system, so the
+    /// window's layer is moved inside it; captures then show a blank screen.
+    /// Disabling only turns `isSecureTextEntry` off, which makes the same
+    /// layer capturable again without undoing the re-parenting.
+    private func applySecureLayer() {
+        if let field = secureField {
+            field.isSecureTextEntry = true
+            return
+        }
+        guard let window = appWindow() else {
+            // Called before the first window exists: retry once it is active.
+            if windowReadyObserver == nil {
+                windowReadyObserver = NotificationCenter.default.addObserver(
+                    forName: UIApplication.didBecomeActiveNotification,
+                    object: nil,
+                    queue: .main
+                ) { [weak self] _ in
+                    guard let self = self else { return }
+                    self.removeWindowReadyObserver()
+                    if self.isScreenProtectionEnabled { self.applySecureLayer() }
+                }
+            }
+            return
+        }
+
+        // The window's layer is drawn in the field's coordinate space, so the
+        // field must stay a zero-size view at the window origin: moving it
+        // (e.g. centring it) shifts the whole app by the same offset.
+        let field = UITextField(frame: .zero)
+        field.isSecureTextEntry = true
+        field.isUserInteractionEnabled = false
+        window.addSubview(field)
+        window.layer.superlayer?.addSublayer(field.layer)
+        // The secure canvas is the last sublayer from iOS 17, the first before.
+        let canvas: CALayer?
+        if #available(iOS 17.0, *) {
+            canvas = field.layer.sublayers?.last
+        } else {
+            canvas = field.layer.sublayers?.first
+        }
+        canvas?.addSublayer(window.layer)
+        secureField = field
+    }
+
+    private func appWindow() -> UIWindow? {
+        if let window = UIApplication.shared.delegate?.window ?? nil {
+            return window
+        }
+        // UIScene lifecycle: no delegate window, and the key window may not
+        // be set yet while Dart starts up.
+        let windows = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+        return windows.first { $0.isKeyWindow } ?? windows.first
+    }
+
+    private func removeWindowReadyObserver() {
+        if let observer = windowReadyObserver {
+            NotificationCenter.default.removeObserver(observer)
+            windowReadyObserver = nil
+        }
     }
 
     private func registerScreenProtectionObserversIfNeeded() {
@@ -775,12 +848,14 @@ public class FlutterMastgSecurityPlugin: NSObject, FlutterPlugin, FlutterStreamH
     /// - Test with your organization's VPN solutions
     /// - Combine with server-side validation if needed
     func isVpnActive() -> Bool {
-        // DIAGNOSTIC MODE: Run detection and log the result
-        let result = checkVpnNetworkInterfaces()
+        // Interface scan alone skips utun (system services use it), which is
+        // also where every NetworkExtension VPN app runs; the scoped network
+        // settings only list a utun while a VPN actually routes traffic.
+        let result = checkVpnNetworkInterfaces() || checkScopedVpnInterfaces()
 
-        NSLog("========================================")
-        NSLog("📊 [VPN FINAL RESULT]: \(result ? "DETECTED ✅" : "NOT DETECTED ❌")")
-        NSLog("========================================")
+        #if DEBUG
+        NSLog("[VPN Detection] result: \(result)")
+        #endif
 
         return result
     }
@@ -861,9 +936,9 @@ public class FlutterMastgSecurityPlugin: NSObject, FlutterPlugin, FlutterStreamH
                 // Treat ipsec as VPN only when it has a valid non-system IP.
                 if hasIP && !isSystemIP {
                     detectedInterfaces.append(name)
-                    let ip = getIPAddressInfo(interface: interface)
-                    // ALWAYS LOG (not just DEBUG) when VPN is detected
-                    NSLog("⚠️ [CRITICAL] VPN DETECTED on \(name) - IP: \(ip) - Type: IPSec interface")
+                    #if DEBUG
+                    NSLog("[VPN Detection] VPN detected on \(name) (ipsec)")
+                    #endif
                     return true
                 } else {
                     #if DEBUG
@@ -891,16 +966,6 @@ public class FlutterMastgSecurityPlugin: NSObject, FlutterPlugin, FlutterStreamH
             }
         }
         #endif
-
-        // ALWAYS LOG the final result (production + debug)
-        if !allInterfaces.isEmpty {
-            NSLog("✅ [VPN RESULT] NO VPN DETECTED - Found \(allInterfaces.count) tunnel interface(s) but all were system services")
-            for iface in allInterfaces {
-                NSLog("   - \(iface.name): IP=\(iface.ipInfo)")
-            }
-        } else {
-            NSLog("✅ [VPN RESULT] NO VPN DETECTED - No tunnel interfaces found")
-        }
 
         return false
     }
@@ -1095,11 +1160,10 @@ public class FlutterMastgSecurityPlugin: NSObject, FlutterPlugin, FlutterStreamH
         return false
     }
 
-    /// Alternative VPN detection: Check for DNS configuration changes
-    /// VPNs often modify DNS settings
-    /// WARNING: This can have false positives (custom DNS, Pi-hole, etc.)
-    /// Use with caution and combine with interface checking
-    private func checkVpnDNSConfiguration() -> Bool {
+    /// Interfaces with their own scoped network settings: a connected VPN
+    /// (IKEv2, IPSec, WireGuard, OpenVPN or any NetworkExtension app) shows
+    /// up here as utun/ipsec/ppp/tap, while Wi-Fi and cellular are en/pdp_ip.
+    private func checkScopedVpnInterfaces() -> Bool {
         guard let proxySettings = CFNetworkCopySystemProxySettings()?.takeRetainedValue() as? [String: Any],
               let scopes = proxySettings["__SCOPED__"] as? [String: Any] else {
             return false
@@ -1108,10 +1172,13 @@ public class FlutterMastgSecurityPlugin: NSObject, FlutterPlugin, FlutterStreamH
         // VPNs typically create scoped DNS configurations
         // This is a heuristic and can have false positives
         for (key, _) in scopes {
-            if key.lowercased().contains("tap") ||
-                   key.lowercased().contains("tun") ||
-                   key.lowercased().contains("vpn") ||
-                   key.lowercased().contains("ipsec") {
+            let name = key.lowercased()
+            if name.hasPrefix("utun") || name.hasPrefix("tun") ||
+                name.hasPrefix("tap") || name.hasPrefix("ppp") ||
+                name.hasPrefix("ipsec") {
+                #if DEBUG
+                NSLog("[VPN Detection] VPN detected on scoped interface \(key)")
+                #endif
                 return true
             }
         }

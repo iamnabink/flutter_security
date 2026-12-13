@@ -192,8 +192,8 @@ WxYcAdjFHnhb34aB01f91QOjGK9nUic=
 
   group('Security Validation', () {
     test('PIN format is base64 encoded SHA-256', () {
-      const testData = 'test public key data';
-      final bytes = utf8.encode(testData);
+      // const testData = 'test public key data';
+      //final bytes = utf8.encode(testData);
 
       // Manually compute what the pin should be
       final digest = base64.encode(Uint8List.fromList([

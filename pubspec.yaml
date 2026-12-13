@@ -1,8 +1,9 @@
 name: flutter_mastg_security
-description: Production-grade multi-layer app security - SSL Pinning, Anti-Debug, Code Obfuscation, Play Integrity (Android), App Attest (iOS), Root/Jailbreak detection, and Native C protection layer.
-version: 1.0.4
-homepage: https://github.com/iamnabink/flutter_security
+description: OWASP MASTG-aligned runtime security for Flutter - root/jailbreak, emulator, debugger, hooking, proxy and VPN detection, SSL pinning, App Attest and screen protection.
+version: 1.1.0
+homepage: https://nabrajkhadka.com.np
 repository: https://github.com/iamnabink/flutter_security
+issue_tracker: https://github.com/iamnabink/flutter_security/issues
 
 environment:
   sdk: '>=3.0.0 <4.0.0'

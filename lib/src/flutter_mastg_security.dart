@@ -7,7 +7,7 @@ import 'models/security_config.dart';
 import 'models/security_status.dart';
 import 'models/security_threat.dart';
 
-/// Main entry point for Flutter MASTG Security security features
+/// Main entry point for Flutter MASTG Security features
 ///
 /// Example:
 /// ```dart
@@ -26,8 +26,7 @@ import 'models/security_threat.dart';
 class FlutterMastgSecurity {
   FlutterMastgSecurity._();
 
-  static FlutterMastgSecurityPlatform get _platform =>
-      FlutterMastgSecurityPlatform.instance;
+  static FlutterMastgSecurityPlatform get _platform => FlutterMastgSecurityPlatform.instance;
 
   /// Current security configuration
   static SecurityConfig _config = const SecurityConfig();

@@ -1,7 +1,19 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
+First release on pub.dev.
+
+* **Breaking (Android):** `requestAttestation` now throws
+  `AttestationException` with code `UNSUPPORTED` instead of returning a
+  placeholder token. Play Integrity is not wired yet; failing closed stops a
+  server from mistaking the placeholder for a real verdict. The unused Play
+  Integrity dependency was removed.
+* iOS: Swift Package Manager support (CocoaPods still supported). Sources moved
+  to `ios/flutter_mastg_security/Sources/flutter_mastg_security/`; the unused
+  bridging header was removed.
+* Android: ships `consumer-rules.pro`, so apps no longer need to add keep rules
+  by hand.
 * SSL pinning: pins are checked on every TLS handshake to a pinned host
   (via `HttpClient.connectionFactory`), hashing the full SPKI.
 * SSL pinning: proxied connections to pinned hosts are refused, and an invalid

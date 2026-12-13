@@ -1,23 +1,37 @@
 # Flutter MASTG Security
 
-Production-grade multi-layer security for Flutter applications.
+Multi-layer runtime security for Flutter apps, aligned with OWASP
+[MASVS](https://mas.owasp.org/MASVS/) / [MASTG](https://mas.owasp.org/MASTG/)
+(mainly MASVS-RESILIENCE and MASVS-NETWORK).
 
 [![pub package](https://img.shields.io/pub/v/flutter_mastg_security.svg)](https://pub.dev/packages/flutter_mastg_security)
+[![pub points](https://img.shields.io/pub/points/flutter_mastg_security)](https://pub.dev/packages/flutter_mastg_security/score)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+
+> **On-device checks are defense in depth, not proof.** A determined attacker
+> can bypass any client-side check. Keep authorization, limits and transaction
+> validation on your server, and verify attestation tokens server-side.
 
 ## Features
 
 | Feature | Description | Android | iOS |
 |---------|-------------|---------|-----|
-| **Attestation** | Play Integrity API / App Attest | ✅ | ✅ |
+| **Attestation** | App Attest (iOS); Play Integrity planned | ⏳ | ✅ |
 | **Root/Jailbreak Detection** | Multi-layer detection (Magisk, KernelSU, Cydia, etc.) | ✅ | ✅ |
 | **Emulator Detection** | Simulator/Emulator detection with scoring | ✅ | ✅ |
 | **Debugger Detection** | Anti-debugging (JDWP, ptrace, LLDB) | ✅ | ✅ |
 | **Hooking Detection** | Frida, Xposed, LSPosed, Substrate | ✅ | ✅ |
 | **Proxy Detection** | HTTP proxy & MITM tool detection | ✅ | ✅ |
 | **VPN Detection** | VPN connection detection | ✅ | ✅ |
-| **Signature Verification** | App tampering detection | ✅ | ✅ |
+| **Signature Verification** | App tampering detection | ✅ | via App Attest |
+| **Developer Options / ADB** | Developer mode and USB debugging signals | ✅ | - |
+| **SSL Pinning** | SPKI pinning checked on every TLS handshake | ✅ | ✅ |
+| **Screen Protection** | Block screenshots/recording, detect screen capture | ✅ | ✅ |
+| **String Obfuscation** | Hide literals from static string dumps (not encryption) | ✅ | ✅ |
 | **Native Security** | C/C++ security layer | ✅ | - |
+
+⏳ Android `requestAttestation` currently throws `AttestationException`
+with code `UNSUPPORTED` until Play Integrity is wired.
 
 ## Table of Contents
 
@@ -26,8 +40,10 @@ Production-grade multi-layer security for Flutter applications.
 - [Configuration](#configuration)
 - [Platform Setup](#platform-setup)
 - [API Reference](#api-reference)
+- [Screen Protection](#screen-protection)
 - [Security Features](#security-features)
 - [Examples](#examples)
+- [Threat Codes](#threat-codes)
 
 ---
 
@@ -37,13 +53,16 @@ Add to your `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  flutter_mastg_security: ^1.0.0
+  flutter_mastg_security: ^1.1.0
 ```
 
-Then run:
+Or run:
 ```bash
-flutter pub get
+flutter pub add flutter_mastg_security
 ```
+
+Requirements: Android `minSdk` 21, iOS 14.0. iOS supports both CocoaPods and
+Swift Package Manager.
 
 ---
 
@@ -61,7 +80,6 @@ void main() async {
 
   // Configure Flutter MASTG Security
   await FlutterMastgSecurity.configure(
-    cloudProjectNumber: 123456789, // Your Google Cloud Project Number
     config: kDebugMode
         ? SecurityConfig.development()  // Permissive for testing
         : SecurityConfig.production(    // Strict for release
@@ -85,11 +103,11 @@ class MyApp extends StatelessWidget {
       home: SecurityGate(
         // Called when security check fails (blocking threats detected)
         onSecurityCheckFailed: (status) {
-          print('Threats: ${status.threats}');
+          debugPrint('Threats: ${status.threats}');
         },
         // Called when security check passes
         onSecurityCheckPassed: (status) {
-          print('Security OK');
+          debugPrint('Security OK');
         },
         // Custom loading widget (optional)
         loadingWidget: const CircularProgressIndicator(),
@@ -115,7 +133,7 @@ Future<void> checkSecurity() async {
   } else {
     // Handle threats
     for (final threat in status.threats) {
-      print('${threat.code}: ${threat.message} (blocking: ${threat.isBlocking})');
+      debugPrint('${threat.code}: ${threat.message} (blocking: ${threat.isBlocking})');
     }
 
     if (status.shouldBlock) {
@@ -260,11 +278,23 @@ final pinConfig = await CertificatePinConfig.fromAssetCertificates(
 final pinned = PinnedHttpClient(config: pinConfig);
 ```
 
-Or install globally for all `dart:io` HTTP clients:
+Or install globally for all `dart:io` HTTP clients (this also covers Dio's
+default adapter):
 
 ```dart
 HttpOverrides.global = PinnedHttpOverrides(config: pinConfig);
 ```
+
+How pinning behaves:
+- Pins are SPKI SHA-256 hashes (RFC 7469), checked on **every** TLS handshake
+  to a pinned host, not only the first one.
+- Ship at least two pins (current key and a backup) so you can rotate keys
+  without locking users out. Publish the new pin in an app release **before**
+  the server switches keys.
+- Connections to pinned hosts through an HTTP proxy are refused.
+- A certificate that fails normal OS validation is never accepted because its
+  pin matches.
+- Keep `allowOnFailure: false` in release builds.
 
 ### Configuration Options Reference
 
@@ -298,19 +328,12 @@ Available presets:
 
 The plugin automatically adds required permissions. No manual changes needed.
 
-#### 2. Play Integrity API Setup
+#### 2. Play Integrity (planned)
 
-1. Go to [Google Cloud Console](https://console.cloud.google.com)
-2. Create or select your project
-3. Enable **Play Integrity API**
-4. Get your **Cloud Project Number** (NOT Project ID)
-5. Link your app in [Google Play Console](https://play.google.com/console)
-
-```dart
-await FlutterMastgSecurity.configure(
-  cloudProjectNumber: 123456789, // Your Cloud Project Number
-);
-```
+Play Integrity attestation is not implemented yet: on Android,
+`requestAttestation` throws `AttestationException` with code `UNSUPPORTED`
+instead of returning a token. `configure(cloudProjectNumber: ...)` is accepted
+so your setup code will not need to change when it lands.
 
 #### 3. Get Your App Signature
 
@@ -331,13 +354,12 @@ SecurityConfig.production(
 )
 ```
 
-#### 4. ProGuard Rules
+#### 4. ProGuard / R8
 
-Add to `android/app/proguard-rules.pro`:
+The plugin ships its own consumer rules, so nothing is needed for release
+builds with `minifyEnabled true`. If you maintain your own rules, keep:
 ```proguard
-# Flutter MASTG Security
 -keep class com.iamnabink.mastg_security.** { *; }
--keep class com.google.android.play.core.integrity.** { *; }
 ```
 
 ### iOS Setup
@@ -375,10 +397,12 @@ Add to `ios/Runner/Info.plist` for proxy and jailbreak app detection:
 
 #### 3. Minimum iOS Version
 
-iOS 14.0+ is required for App Attest. Set in `ios/Podfile`:
+iOS 14.0+ is required for App Attest. With CocoaPods, set it in `ios/Podfile`:
 ```ruby
 platform :ios, '14.0'
 ```
+With Swift Package Manager, set the iOS deployment target of the Runner
+target to 14.0 or later.
 
 ---
 
@@ -392,7 +416,7 @@ Initialize the plugin with your settings:
 
 ```dart
 await FlutterMastgSecurity.configure(
-  cloudProjectNumber: 123456789,  // Required for Android attestation
+  cloudProjectNumber: 123456789,  // Optional; reserved for Play Integrity
   config: SecurityConfig(...),     // Optional security configuration
 );
 ```
@@ -411,7 +435,8 @@ print(status.threats);     // List<SecurityThreat>
 
 #### `FlutterMastgSecurity.quickSecurityCheck()`
 
-Run a faster security check (no attestation):
+Run the individual checks in parallel from Dart. Neither check calls
+attestation:
 
 ```dart
 final status = await FlutterMastgSecurity.quickSecurityCheck();
@@ -448,13 +473,16 @@ final isAdbEnabled = await FlutterMastgSecurity.isAdbEnabled();
 ### Attestation
 
 ```dart
-// Request attestation token
-final result = await FlutterMastgSecurity.requestAttestation(
-  nonce: 'server-generated-nonce',
-);
-
-print(result.token);    // Send to your server for verification
-print(result.platform); // 'android' or 'ios'
+try {
+  // iOS: App Attest. The nonce must come from your server.
+  final result = await FlutterMastgSecurity.requestAttestation(
+    nonce: serverNonce,
+  );
+  await api.verifyAttestation(result.token); // verify server-side
+} on AttestationException catch (e) {
+  // e.code == 'UNSUPPORTED' on Android until Play Integrity lands.
+  // Fail closed: do not allow the high-risk operation.
+}
 ```
 
 ### Device Info
@@ -488,6 +516,53 @@ final isValid = await FlutterMastgSecurity.verifySignature(
 
 On iOS, passing `expectedSignatures` throws `UNSUPPORTED` by design. Use
 App Attest + server-side verification for signature/integrity policy decisions.
+
+### String Obfuscation
+
+`EncryptedString` XORs a literal with a key so it does not show up in a plain
+`strings` dump. The key ships inside the app, so this is **obfuscation, not
+encryption**: never use it for real secrets (API keys, credentials). Keep
+secrets on your server.
+
+---
+
+## Screen Protection
+
+App-wide:
+
+```dart
+await FlutterMastgSecurity.enableScreenProtection();
+// later
+await FlutterMastgSecurity.disableScreenProtection();
+```
+
+For one page only:
+
+```dart
+ScreenProtectionScope(
+  child: const PinEntryPage(),
+)
+```
+
+- **Android:** `FLAG_SECURE` blocks screenshots and recording and hides the
+  app-switcher preview.
+- **iOS:** iOS has no `FLAG_SECURE`. The plugin draws the app inside a secure
+  text-field layer, which the system leaves out of screenshots, recordings and
+  mirroring, so captures show a blank screen. This relies on UIKit behavior
+  Apple does not document as an API; check it on each new iOS version.
+
+To show your own warning, listen to capture changes:
+
+```dart
+FlutterMastgSecurity.screenCaptureChanges.listen((isCaptured) {
+  // true while recording / mirroring / screen sharing
+});
+```
+
+`screenCaptureChanges` uses `UIScreen.isCaptured` on iOS and
+`addScreenRecordingCallback` on Android 15+ (always `false` on Android 14 and
+lower, where `FLAG_SECURE` still blanks captures). While you listen on iOS,
+the native black mask is not shown so your app can render its own warning.
 
 ---
 
@@ -586,7 +661,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_mastg_security/flutter_mastg_security.dart';
 
 class AppSecurityConfig {
-  static const int cloudProjectNumber = 123456789;
   static const List<String> expectedSignatures = [
     'A1B2C3D4E5F6...',
   ];
@@ -596,7 +670,6 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   await FlutterMastgSecurity.configure(
-    cloudProjectNumber: AppSecurityConfig.cloudProjectNumber,
     config: kDebugMode
         ? SecurityConfig.development()
         : SecurityConfig.production(
@@ -639,8 +712,9 @@ SecurityGate(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           const Icon(Icons.security, size: 64, color: Colors.red),
-          const Text('Security Alert'),
-          ...status.threats.map((t) => Text(t.message)),
+          // Keep the message generic in production: listing the exact
+          // threats tells an attacker which check to bypass.
+          const Text('This device does not meet our security requirements.'),
         ],
       ),
     ),
@@ -659,7 +733,7 @@ Future<void> secureApiCall() async {
   // 2. Request attestation
   final attestation = await FlutterMastgSecurity.requestAttestation(nonce: nonce);
 
-  // 3. Send token to your server for verification
+  // 3. Send token to your server for verification (never trust it locally)
   final response = await api.verifyAndGetData(
     attestationToken: attestation.token,
   );
@@ -685,3 +759,16 @@ Future<void> secureApiCall() async {
 | `ADB_ENABLED` | High | Android USB debugging enabled |
 | `DEBUG_BUILD` | Low | App is debug build |
 | `SIGNATURE_MISMATCH` | Critical | App signature mismatch |
+
+---
+
+## Contributing
+
+Issues and pull requests are welcome on
+[GitHub](https://github.com/iamnabink/flutter_security/issues). Security
+issues: please report them privately through the contact on
+[nabrajkhadka.com.np](https://nabrajkhadka.com.np) instead of a public issue.
+
+## License
+
+MIT © [Nabraj Khadka](https://nabrajkhadka.com.np). See [LICENSE](LICENSE).

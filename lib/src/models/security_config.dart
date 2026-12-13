@@ -1,4 +1,4 @@
-/// Configuration for Flutter MASTG Security security features
+/// Configuration for Flutter MASTG Security features
 ///
 /// Use [SecurityConfig.development] for debug/testing builds (permissive).
 /// Use [SecurityConfig.production] for release builds (strict security).

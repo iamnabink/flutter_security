@@ -11,8 +11,7 @@ import 'models/security_threat.dart';
 /// Method channel implementation of FlutterMastgSecurityPlatform
 class MethodChannelFlutterMastgSecurity extends FlutterMastgSecurityPlatform {
   @visibleForTesting
-  final methodChannel =
-      const MethodChannel('com.iamnabink.mastg_security/security');
+  final methodChannel = const MethodChannel('com.iamnabink.mastg_security/security');
 
   @visibleForTesting
   final screenCaptureChannel =
@@ -126,8 +125,7 @@ class MethodChannelFlutterMastgSecurity extends FlutterMastgSecurityPlatform {
 
   @override
   Future<bool> isDeveloperOptionsEnabled() async {
-    return await methodChannel
-            .invokeMethod<bool>('isDeveloperOptionsEnabled') ??
+    return await methodChannel.invokeMethod<bool>('isDeveloperOptionsEnabled') ??
         false;
   }
 
