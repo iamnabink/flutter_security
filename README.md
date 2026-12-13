@@ -656,8 +656,13 @@ Detects HTTP proxies that could intercept traffic:
 - Route table analysis
 
 **iOS:**
-- Network interface enumeration (utun, ppp, ipsec)
-- Proxy settings scoped interfaces
+- Scoped network settings: a connected VPN (IKEv2, IPsec, WireGuard,
+  OpenVPN or any NetworkExtension app) shows up as a `utun`/`ipsec`/`ppp`/`tap`
+  scope
+- `ipsec` interfaces holding a routable address
+- iOS's own `utun` interfaces (iCloud Private Relay, system services) and the
+  carrier `ipsec` tunnel used by Wi-Fi calling and VoLTE are not reported as a
+  VPN
 
 ---
 

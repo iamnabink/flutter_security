@@ -12,7 +12,8 @@ abstract class FlutterMastgSecurityPlatform extends PlatformInterface {
 
   static final Object _token = Object();
 
-  static FlutterMastgSecurityPlatform _instance = MethodChannelFlutterMastgSecurity();
+  static FlutterMastgSecurityPlatform _instance =
+      MethodChannelFlutterMastgSecurity();
 
   /// The default instance of [FlutterMastgSecurityPlatform] to use.
   static FlutterMastgSecurityPlatform get instance => _instance;
@@ -101,12 +102,14 @@ abstract class FlutterMastgSecurityPlatform extends PlatformInterface {
 
   /// Enable screenshot/screen-recording protection where supported.
   Future<bool> enableScreenProtection() {
-    throw UnimplementedError('enableScreenProtection() has not been implemented.');
+    throw UnimplementedError(
+        'enableScreenProtection() has not been implemented.');
   }
 
   /// Disable screenshot/screen-recording protection where supported.
   Future<bool> disableScreenProtection() {
-    throw UnimplementedError('disableScreenProtection() has not been implemented.');
+    throw UnimplementedError(
+        'disableScreenProtection() has not been implemented.');
   }
 
   /// Emits whether the app is currently being recorded, mirrored or shared.
