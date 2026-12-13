@@ -872,6 +872,16 @@ public class FlutterMastgSecurityPlugin: NSObject, FlutterPlugin, FlutterStreamH
         guard getifaddrs(&addrs) == 0 else { return false }
         defer { freeifaddrs(addrs) }
 
+        var cellularAddresses = Set<String>()
+        var scan = addrs
+        while let interface = scan {
+            if String(cString: interface.pointee.ifa_name).hasPrefix("pdp_ip"),
+               let address = numericAddress(interface: interface) {
+                cellularAddresses.insert(address)
+            }
+            scan = interface.pointee.ifa_next
+        }
+
         var cursor = addrs
         var detectedInterfaces: [String] = []
         var allInterfaces: [(name: String, hasIP: Bool, ipInfo: String)] = []
@@ -928,6 +938,17 @@ public class FlutterMastgSecurityPlugin: NSObject, FlutterPlugin, FlutterStreamH
                 guard let interfaceNum = Int(suffix), interfaceNum >= 1 else {
                     #if DEBUG
                     NSLog("[VPN Detection] ipsec interface skipped (index < 1 or invalid)")
+                    #endif
+                    continue
+                }
+
+                // Wi-Fi calling and VoLTE run the carrier's IMS traffic over an
+                // ipsec tunnel that carries the cellular (pdp_ip) address, often
+                // a public one; that is not a user VPN.
+                if let address = numericAddress(interface: interface),
+                   cellularAddresses.contains(address) {
+                    #if DEBUG
+                    NSLog("[VPN Detection] ipsec interface skipped (carrier IMS tunnel on cellular address)")
                     #endif
                     continue
                 }
@@ -1027,6 +1048,21 @@ public class FlutterMastgSecurityPlugin: NSObject, FlutterPlugin, FlutterStreamH
         }
 
         return false
+    }
+
+    /// The interface's IPv4 or IPv6 address as text, or nil for other families.
+    private func numericAddress(interface: UnsafeMutablePointer<ifaddrs>) -> String? {
+        guard let addr = interface.pointee.ifa_addr else { return nil }
+        let family = Int32(addr.pointee.sa_family)
+        guard family == AF_INET || family == AF_INET6 else { return nil }
+        let length = socklen_t(family == AF_INET
+            ? MemoryLayout<sockaddr_in>.size
+            : MemoryLayout<sockaddr_in6>.size)
+        var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+        guard getnameinfo(addr, length, &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 else {
+            return nil
+        }
+        return String(cString: host)
     }
 
     /// Get IP address information for debugging

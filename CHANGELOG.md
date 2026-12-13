@@ -17,6 +17,9 @@ First release on pub.dev.
 * **Fix (iOS):** `installSource` reported `appstore` for Xcode, ad hoc,
   enterprise and simulator builds (so `isOfficialInstall` was `true`). It now
   needs a receipt file on disk, and simulator builds report `simulator`.
+* **Fix (iOS):** `isVpnActive` was `true` on iPhones with Wi-Fi calling or
+  VoLTE, whose carrier IMS traffic runs over an `ipsec` tunnel on the cellular
+  address. That tunnel is no longer treated as a VPN.
 * SSL pinning: pins are checked on every TLS handshake to a pinned host
   (via `HttpClient.connectionFactory`), hashing the full SPKI.
 * SSL pinning: proxied connections to pinned hosts are refused, and an invalid
