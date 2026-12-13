@@ -91,6 +91,7 @@ class _HomePageState extends State<HomePage> {
   SecurityStatus? _status;
   DeviceSecurityInfo? _deviceInfo;
   bool _isLoading = false;
+  bool _screenProtected = false;
 
   @override
   void initState() {
@@ -377,6 +378,21 @@ class _HomePageState extends State<HomePage> {
               Colors.blue,
               _quickCheck,
             ),
+            const SizedBox(height: 8),
+            _buildActionButton(
+              'Request Attestation',
+              Icons.verified_user,
+              Colors.teal,
+              _requestAttestation,
+            ),
+            SwitchListTile(
+              key: const Key('screenProtectionSwitch'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Screen protection'),
+              subtitle: const Text('Blank screenshots and recordings'),
+              value: _screenProtected,
+              onChanged: _setScreenProtection,
+            ),
           ],
         ),
       ),
@@ -419,6 +435,34 @@ class _HomePageState extends State<HomePage> {
     } finally {
       setState(() => _isLoading = false);
     }
+  }
+
+  Future<void> _requestAttestation() async {
+    // A real app gets the nonce from its server and verifies the token there.
+    const nonce = 'example-nonce-from-server';
+    try {
+      final result =
+          await FlutterMastgSecurity.requestAttestation(nonce: nonce);
+      if (!mounted) return;
+      _showResultDialog(
+        'Attestation token',
+        'Platform: ${result.platform}\n'
+            'Token length: ${result.token.length}\n'
+            'Verify it on your server.',
+        true,
+      );
+    } on AttestationException catch (e) {
+      if (!mounted) return;
+      _showResultDialog('Attestation failed', '${e.code}: ${e.message}', false);
+    }
+  }
+
+  Future<void> _setScreenProtection(bool enabled) async {
+    final ok = enabled
+        ? await FlutterMastgSecurity.enableScreenProtection()
+        : await FlutterMastgSecurity.disableScreenProtection();
+    if (!mounted) return;
+    setState(() => _screenProtected = ok ? enabled : _screenProtected);
   }
 
   void _showResultDialog(String title, String message, bool success) {

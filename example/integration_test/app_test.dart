@@ -1,0 +1,70 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_mastg_security_example/main.dart' as app;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  // Emulators and simulators raise non-blocking threats, so SecurityGate
+  // shows its warning screen first.
+  Future<void> openDashboard(WidgetTester tester) async {
+    app.main();
+    await tester.pumpAndSettle(const Duration(seconds: 3));
+    final proceed = find.text('Continue Anyway');
+    if (proceed.evaluate().isNotEmpty) {
+      await tester.tap(proceed);
+      await tester.pumpAndSettle(const Duration(seconds: 3));
+    }
+  }
+
+  Future<void> openActions(WidgetTester tester) async {
+    await openDashboard(tester);
+    await tester.scrollUntilVisible(
+      find.text('Request Attestation'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('security dashboard loads with check results', (tester) async {
+    await openDashboard(tester);
+    expect(find.text('Flutter MASTG Security'), findsOneWidget);
+    expect(find.text('Verifying security...'), findsNothing);
+  });
+
+  testWidgets('attestation fails closed where it is not available',
+      (tester) async {
+    await openActions(tester);
+    await tester.tap(find.text('Request Attestation'));
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+
+    // Android: Play Integrity is not wired. iOS simulator: App Attest is
+    // unsupported. Neither may hand back a token.
+    expect(find.text('Attestation failed'), findsOneWidget);
+    expect(find.text('Attestation token'), findsNothing);
+    if (Platform.isAndroid) {
+      expect(find.textContaining('UNSUPPORTED'), findsOneWidget);
+    }
+    await tester.tap(find.widgetWithText(TextButton, 'OK'));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('screen protection can be turned on and off', (tester) async {
+    await openActions(tester);
+    final toggle = find.byKey(const Key('screenProtectionSwitch'));
+    await tester.scrollUntilVisible(toggle, 200,
+        scrollable: find.byType(Scrollable).first);
+
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+  });
+}
