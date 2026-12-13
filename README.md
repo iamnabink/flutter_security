@@ -503,8 +503,18 @@ print(info.isVpnActive);        // VPN status
 print(info.isDeveloperOptionsEnabled); // Android developer options status
 print(info.isAdbEnabled);       // Android ADB status
 print(info.signatureSha256);    // App signature (Android)
-print(info.installSource);      // Install source
+print(info.installSource);      // Install source (see below)
+print(info.isOfficialInstall);  // true for Play Store, App Store, TestFlight
 ```
+
+`installSource` values:
+- Android: the installer package name, e.g. `com.android.vending` (Play
+  Store), or `unknown`.
+- iOS: `appstore`, `testflight`, `sideloaded` (Xcode, ad hoc, enterprise; no
+  store receipt) or `simulator`.
+
+Like every on-device signal this can be spoofed on a compromised device: use
+it for diagnostics and risk scoring, not as proof.
 
 ### Signature Verification
 

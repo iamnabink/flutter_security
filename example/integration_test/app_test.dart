@@ -34,6 +34,14 @@ void main() {
     await openDashboard(tester);
     expect(find.text('Flutter MASTG Security'), findsOneWidget);
     expect(find.text('Verifying security...'), findsNothing);
+
+    // A simulator build has no store receipt and must not look official.
+    if (Platform.isIOS) {
+      await tester.scrollUntilVisible(find.text('Install Source'), 300,
+          scrollable: find.byType(Scrollable).first);
+      expect(find.text('simulator'), findsOneWidget);
+      expect(find.text('appstore'), findsNothing);
+    }
   });
 
   testWidgets('attestation fails closed where it is not available',

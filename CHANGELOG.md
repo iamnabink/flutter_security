@@ -14,6 +14,9 @@ First release on pub.dev.
   bridging header was removed.
 * Android: ships `consumer-rules.pro`, so apps no longer need to add keep rules
   by hand.
+* **Fix (iOS):** `installSource` reported `appstore` for Xcode, ad hoc,
+  enterprise and simulator builds (so `isOfficialInstall` was `true`). It now
+  needs a receipt file on disk, and simulator builds report `simulator`.
 * SSL pinning: pins are checked on every TLS handshake to a pinned host
   (via `HttpClient.connectionFactory`), hashing the full SPKI.
 * SSL pinning: proxied connections to pinned hosts are refused, and an invalid

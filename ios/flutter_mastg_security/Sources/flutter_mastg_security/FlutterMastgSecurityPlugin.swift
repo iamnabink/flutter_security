@@ -707,14 +707,19 @@ public class FlutterMastgSecurityPlugin: NSObject, FlutterPlugin, FlutterStreamH
         #endif
     }
 
+    /// `appStoreReceiptURL` is set even when no receipt exists (Xcode,
+    /// simulator, ad hoc and enterprise builds), so only a receipt file on
+    /// disk counts as a store install.
     private func getInstallSource() -> String {
-        if Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt" {
-            return "testflight"
+        #if targetEnvironment(simulator)
+        return "simulator"
+        #else
+        guard let receiptURL = Bundle.main.appStoreReceiptURL,
+              FileManager.default.fileExists(atPath: receiptURL.path) else {
+            return "sideloaded"
         }
-        if Bundle.main.appStoreReceiptURL != nil {
-            return "appstore"
-        }
-        return "sideloaded"
+        return receiptURL.lastPathComponent == "sandboxReceipt" ? "testflight" : "appstore"
+        #endif
     }
 
     private func runFullSecurityCheck(result: @escaping FlutterResult) {
