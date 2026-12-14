@@ -598,7 +598,7 @@ Handle failures by code. Never treat a failure as a pass:
 
 | Code | Meaning | What to do |
 |------|---------|------------|
-| `INVALID_ARGUMENT` | Bad nonce format or Cloud project number | Bug: fix it, don't retry |
+| `INVALID_ARGUMENT` | Bad nonce format, or a missing or wrong Cloud project number (Play error -16: the app isn't on Play and `cloudProjectNumber` isn't set) | Bug: fix it, don't retry |
 | `SERVICE_UNAVAILABLE` | No or outdated Google Play (for example, Huawei); iOS below 14 or no App Attest (simulator) | Tell the server, and let its policy decide (step 7) |
 | `TRANSIENT_ERROR` | Network, quota or Google server problem (Android) | Retry a few times with backoff (as above), then fail |
 | `ATTESTATION_FAILED`, `ASSERTION_FAILED`, `KEY_GENERATION_FAILED`, `HASH_FAILED` | The platform refused | Fail closed |
@@ -682,8 +682,10 @@ it like a new device if that matters to you).
 ### 8. Test it
 
 - **Android:** install from a Play internal testing track. A sideloaded or
-  debug build still gets a token, but its verdict is not `PLAY_RECOGNIZED`,
-  so your server should refuse it.
+  debug build still gets a token if the app is on Play or `cloudProjectNumber`
+  is set, but its verdict is not `PLAY_RECOGNIZED`, so your server should
+  refuse it. An app that is on neither fails with `INVALID_ARGUMENT` (Play
+  error -16).
 - **iOS:** use a real device. Debug builds use the `development`
   environment, which your production server should refuse.
 - **Failures to test on the server:** a reused nonce, an expired nonce, a
