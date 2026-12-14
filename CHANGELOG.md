@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.2.0
+
+* **Overlay protection (Android)** against UI redressing and accessibility
+  misuse (OWASP MASVS-PLATFORM-3, CWE-1021):
+  * `FlutterMastgSecurity.enableOverlayProtection()` /
+    `disableOverlayProtection()`: hides other apps' overlays (Android 12+,
+    `setHideOverlayWindows`), drops touches that pass through another app's
+    window (`filterTouchesWhenObscured`), and keeps accessibility services
+    that are not accessibility tools from reading or acting on the app
+    (Android 14+, `accessibilityDataSensitive`). Reapplied when the activity
+    is recreated. No-op on iOS.
+  * The plugin manifest declares `HIDE_OVERLAY_WINDOWS` (install-time).
+* **Untrusted accessibility service detection (Android):**
+  * `FlutterMastgSecurity.getUntrustedAccessibilityServices()` lists enabled
+    services that are neither preinstalled nor installed from a trusted store.
+  * New threat code `UNTRUSTED_ACCESSIBILITY_SERVICE` in `runSecurityCheck()`
+    and `quickSecurityCheck()`, and
+    `DeviceSecurityInfo.isUntrustedAccessibilityServiceEnabled`.
+  * New `SecurityConfig.blockOnUntrustedAccessibilityService` (default
+    `false`). **Behavior change:** it is `true` in the `banking` and
+    `enterprise` presets.
+  * The plugin manifest queries apps that declare an accessibility service, so
+    their installer can be checked on Android 11+.
+* Example app: overlay protection switch, untrusted accessibility services
+  check and a test text field.
+
 ## 1.1.0
 
 First release on pub.dev.
