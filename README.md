@@ -16,7 +16,7 @@ Multi-layer runtime security for Flutter apps, aligned with OWASP
 
 | Feature | Description | Android | iOS |
 |---------|-------------|---------|-----|
-| **Attestation** | App Attest (iOS); Play Integrity planned ([PRs welcome](#contributing)) | ⏳ | ✅ |
+| **Attestation** | Play Integrity (Android), App Attest (iOS) | ✅ | ✅ |
 | **Root/Jailbreak Detection** | Multi-layer detection (Magisk, KernelSU, Cydia, etc.) | ✅ | ✅ |
 | **Emulator Detection** | Simulator/Emulator detection with scoring | ✅ | ✅ |
 | **Debugger Detection** | Anti-debugging (JDWP, ptrace, LLDB) | ✅ | ✅ |
@@ -31,12 +31,9 @@ Multi-layer runtime security for Flutter apps, aligned with OWASP
 | **String Obfuscation** | Hide literals from static string dumps (not encryption) | ✅ | ✅ |
 | **Native Security** | C/C++ security layer | ✅ | - |
 
-⏳ Android `requestAttestation` currently throws `AttestationException`
-with code `UNSUPPORTED` until Play Integrity is wired. Pull requests are
-welcome: fork [the repo](https://github.com/iamnabink/flutter_security), keep
-the `requestAttestation(nonce:)` API, map Play Integrity errors to
-`AttestationException` codes, add tests, and test on a build installed from a
-Play testing track (Play doesn't recognize sideloaded builds).
+✅ for attestation means the plugin **fetches the token**. The token protects
+nothing until your server verifies it: see
+[Attestation: what you still need to do](#attestation-what-you-still-need-to-do).
 
 ## Table of Contents
 
@@ -76,16 +73,18 @@ Play testing track (Play doesn't recognize sideloaded builds).
 │  accessibility services,      │ │  Screen capture mask        │
 │  install source, signature    │ │  App Attest                 │
 │  FLAG_SECURE, overlay guard   │ │                             │
+│  Play Integrity               │ │                             │
 │        │ JNI                  │ │                             │
 │  C layer: root, emulator,     │ │                             │
 │  debugger, hooking, proxy,    │ │                             │
 │  VPN                          │ │                             │
-└───────────────────────────────┘ └──────────────┬──────────────┘
-                                                 │ attestation token
-                                       ┌─────────▼─────────┐
-                                       │    Your server    │
-                                       │ verifies, decides │
-                                       └───────────────────┘
+└──────────────┬────────────────┘ └──────────────┬──────────────┘
+               └────────────────┬────────────────┘
+                                │ attestation token
+                      ┌─────────▼─────────┐
+                      │    Your server    │
+                      │ verifies, decides │
+                      └───────────────────┘
 ```
 
 Flow of a security check:
@@ -114,7 +113,7 @@ Add to your `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  flutter_mastg_security: ^1.2.0
+  flutter_mastg_security: ^1.3.0
 ```
 
 Or run:
@@ -414,12 +413,26 @@ Available presets:
 
 The plugin automatically adds required permissions. No manual changes needed.
 
-#### 2. Play Integrity (planned)
+#### 2. Play Integrity
 
-Play Integrity attestation is not implemented yet: on Android,
-`requestAttestation` throws `AttestationException` with code `UNSUPPORTED`
-instead of returning a token. `configure(cloudProjectNumber: ...)` is accepted
-so your setup code will not need to change when it lands.
+`requestAttestation` uses a classic Play Integrity request (library
+`com.google.android.play:integrity`, added by the plugin).
+
+1. In Play Console → Test and release → App integrity → **Play Integrity
+   API**, link a Google Cloud project. Your server calls Google with a service
+   account from that project.
+2. Pass `cloudProjectNumber` to `configure()` if the app is not distributed
+   through Google Play or its Cloud project is not linked in Play Console.
+   Otherwise it is optional.
+3. The nonce must be URL-safe base64 without line breaks, 16 to 500
+   characters (32 random bytes encode to 43 or 44).
+4. Classic requests have a daily quota (10,000 per app by default; you can
+   ask Google for more). Call attestation before sensitive actions, not on
+   every API call.
+5. A sideloaded build still gets a token, but its verdict says the app is not
+   recognized. Test real verdicts with a build installed from a Play testing
+   track. Devices without Google Play (for example, Huawei) fail with
+   `SERVICE_UNAVAILABLE`.
 
 #### 3. Get Your App Signature
 
@@ -497,6 +510,9 @@ Add to `ios/Runner/Info.plist` for proxy and jailbreak app detection:
 
 1. In [Apple Developer Portal](https://developer.apple.com), enable App Attest for your App ID
 2. In Xcode: **Signing & Capabilities** → **+ Capability** → **App Attest**
+3. Set `com.apple.developer.devicecheck.appattest-environment` to
+   `production` in the release entitlements. The default, `development`,
+   gives tokens your production server must reject.
 
 #### 3. Minimum iOS Version
 
@@ -519,7 +535,7 @@ Initialize the plugin with your settings:
 
 ```dart
 await FlutterMastgSecurity.configure(
-  cloudProjectNumber: 123456789,  // Optional; reserved for Play Integrity
+  cloudProjectNumber: 123456789,  // Optional; Google Cloud project for Play Integrity
   config: SecurityConfig(...),     // Optional security configuration
 );
 ```
@@ -580,16 +596,18 @@ final services = await FlutterMastgSecurity.getUntrustedAccessibilityServices();
 
 ```dart
 try {
-  // iOS: App Attest. The nonce must come from your server.
+  // Android: Play Integrity. iOS: App Attest. The nonce comes from your server.
   final result = await FlutterMastgSecurity.requestAttestation(
     nonce: serverNonce,
   );
   await api.verifyAttestation(result.token); // verify server-side
 } on AttestationException catch (e) {
-  // e.code == 'UNSUPPORTED' on Android until Play Integrity lands.
-  // Fail closed: do not allow the high-risk operation.
+  // Fail closed: do not allow the high-risk operation. See the codes below.
 }
 ```
+
+`AttestationResult` holds `token`, `platform` (`android` or `ios`), `keyId`
+(iOS only) and `metadata` (`isAttestation` on iOS).
 
 #### Attestation: who does what
 
@@ -598,13 +616,90 @@ plugin only fetches it.
 
 | Who | Does |
 |-----|------|
-| Plugin | Gets the token from App Attest (iOS) or Play Integrity (Android, planned) and maps failures to `AttestationException` codes |
+| Plugin | Gets the token from Play Integrity (Android) or App Attest (iOS) and maps failures to `AttestationException` codes |
 | Your app | Asks the server for a nonce, sends the token with the sensitive request, and fails closed on any error |
 | Your server | Issues single-use nonces, verifies the token with Apple or Google, checks the verdict (nonce, app id, signing certificate, device integrity) and allows or denies the request |
 
 Flow: server nonce → `requestAttestation(nonce:)` → token sent with the
 request → server verifies → allow or deny. Never decide on the device: a
 rooted or hooked phone can fake any local result.
+
+#### Attestation: what you still need to do
+
+The plugin's job ends when it hands you a token. These steps are yours.
+
+**1. Server: issue a nonce**
+
+- Generate at least 16 random bytes with a secure random generator and encode
+  them as URL-safe base64 (Play Integrity rejects anything else).
+- Store it against the user's session, make it single-use, and let it expire
+  within a few minutes.
+- For a high-risk action, tie the nonce to that action (for example, the
+  transfer being confirmed) so a token can't be reused for a different one.
+
+**2. App: request the token and send it**
+
+```dart
+final nonce = await api.getAttestationNonce();
+final att = await FlutterMastgSecurity.requestAttestation(nonce: nonce);
+await api.confirmTransfer(
+  transferId: id,
+  attestation: {
+    'platform': att.platform,
+    'token': att.token,
+    if (att.keyId != null) 'keyId': att.keyId,                 // iOS
+    'isAttestation': att.metadata['isAttestation'] ?? true,  // iOS: false = assertion
+  },
+);
+```
+
+Handle failures by code. Never treat a failure as a pass:
+
+| Code | Meaning | What to do |
+|------|---------|------------|
+| `INVALID_ARGUMENT` | Bad nonce format or Cloud project number | Bug: fix it, don't retry |
+| `SERVICE_UNAVAILABLE` | No or outdated Google Play (Android); iOS below 14 or no App Attest (simulator) | Let your server's policy decide: block, or require a stronger step such as OTP with lower limits |
+| `TRANSIENT_ERROR` | Network, quota or Google server problem (Android) | Retry a few times with backoff, then fail |
+| `ATTESTATION_FAILED`, `ASSERTION_FAILED`, `KEY_GENERATION_FAILED`, `HASH_FAILED` | The platform refused | Fail closed |
+
+**3. Server: verify an Android token**
+
+- Send the token to Google's `decodeIntegrityToken` endpoint of the Play
+  Integrity API, with a service account of the linked Cloud project. Only
+  Google can decrypt it.
+- Check the decoded verdict:
+  - `requestDetails.nonce` is the nonce you issued, still unused, and
+    `requestDetails.timestampMillis` is recent.
+  - `requestDetails.requestPackageName` is your package name.
+  - `appIntegrity.appRecognitionVerdict` is `PLAY_RECOGNIZED`.
+  - `appIntegrity.certificateSha256Digest` contains your **app signing key**
+    (from Play Console, not the upload key).
+  - `deviceIntegrity.deviceRecognitionVerdict` contains
+    `MEETS_DEVICE_INTEGRITY` (or `MEETS_STRONG_INTEGRITY` for your riskiest
+    actions).
+  - Optional: `accountDetails.appLicensingVerdict` is `LICENSED`.
+
+**4. Server: verify an iOS token**
+
+iOS sends two kinds of token, told apart by `isAttestation`:
+
+- **Attestation** (first call on an install, `isAttestation: true`): validate
+  it as Apple describes in *Validating apps that connect to your server*:
+  the certificate chain ends at Apple's App Attestation root CA, the
+  `rpIdHash` is the SHA-256 of `TEAMID.bundle.id`, the key id matches
+  `keyId`, the environment is `appattest` (production), and the embedded
+  nonce matches. The plugin's client data hash is the SHA-256 of the nonce
+  string (UTF-8). Then store the public key and a counter for that `keyId`.
+- **Assertion** (every later call, `isAttestation: false`): check the
+  signature with the stored public key, check that the counter went up, then
+  save the new counter.
+- The key belongs to the app install, not the user: a reinstall or a new
+  phone sends a fresh attestation.
+
+**5. Server: decide**
+
+Allow the request only when every check passes. Return a plain error to the
+app, never the verdict details, and keep the details in your server logs.
 
 ### Device Info
 
@@ -908,20 +1003,26 @@ SecurityGate(
 
 ### Server-Side Attestation Flow
 
+Works on Android (Play Integrity) and iOS (App Attest). The server's checks
+are listed in
+[Attestation: what you still need to do](#attestation-what-you-still-need-to-do).
+
 ```dart
 Future<void> secureApiCall() async {
-  // 1. Get nonce from your server
+  // 1. Get a single-use nonce from your server
   final nonce = await api.getNonce();
 
   // 2. Request attestation
   final attestation = await FlutterMastgSecurity.requestAttestation(nonce: nonce);
 
-  // 3. Send token to your server for verification (never trust it locally)
+  // 3. Send the token to your server, which verifies it (never trust it locally)
   final response = await api.verifyAndGetData(
+    platform: attestation.platform,
     attestationToken: attestation.token,
+    keyId: attestation.keyId, // iOS only
   );
 
-  // 4. Use verified data
+  // 4. Use the data the server returned after verifying
   processData(response);
 }
 ```
@@ -951,9 +1052,9 @@ Future<void> secureApiCall() async {
 Issues and pull requests are welcome on
 [GitHub](https://github.com/iamnabink/flutter_security): fork the repo,
 branch from `main`, and include tests (`flutter test`) with your change.
-Changes to native code need a check on a real device. Play Integrity support
-for Android is the most wanted contribution. Security
-issues: please report them privately through the contact on
+Changes to native code need a check on a real device. Wanted: Play
+Integrity *standard* requests (lower latency) and Google's remediation
+dialogs. Security issues: please report them privately through the contact on
 [nabrajkhadka.com.np](https://nabrajkhadka.com.np) instead of a public issue.
 
 ## License

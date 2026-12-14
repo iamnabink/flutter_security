@@ -24,6 +24,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.iamnabink.mastg_security.security.*
+import com.google.android.play.core.integrity.IntegrityManagerFactory
+import com.google.android.play.core.integrity.IntegrityServiceException
+import com.google.android.play.core.integrity.IntegrityTokenRequest
 import java.security.MessageDigest
 import android.os.Build
 import java.util.function.Consumer
@@ -271,15 +274,43 @@ class FlutterMastgSecurityPlugin : FlutterPlugin, MethodCallHandler, ActivityAwa
         screenRecordingWindowManager = null
     }
 
-    // Play Integrity is not wired yet. Fail closed rather than return a token
-    // a server could mistake for a real verdict.
-    @Suppress("UNUSED_PARAMETER")
+    // Classic Play Integrity request: it takes the server's nonce as is, so one
+    // nonce works for both platforms. The token is encrypted and only the
+    // server can decode it, so no verdict is read here.
     private fun requestAttestation(nonce: String, result: Result) {
-        result.error(
-            "UNSUPPORTED",
-            "Play Integrity attestation is not implemented on Android yet",
-            null
-        )
+        val builder = IntegrityTokenRequest.builder().setNonce(nonce)
+        if (cloudProjectNumber > 0) builder.setCloudProjectNumber(cloudProjectNumber)
+
+        IntegrityManagerFactory.create(context.applicationContext)
+            .requestIntegrityToken(builder.build())
+            .addOnSuccessListener { response ->
+                result.success(
+                    mapOf(
+                        "token" to response.token(),
+                        "platform" to "android",
+                        "timestamp" to System.currentTimeMillis(),
+                        "metadata" to mapOf(
+                            "packageName" to context.packageName,
+                            "requestType" to "classic"
+                        )
+                    )
+                )
+            }
+            .addOnFailureListener { e ->
+                if (e is IntegrityServiceException) {
+                    result.error(
+                        PlayIntegrityErrors.codeFor(e.errorCode),
+                        "Play Integrity error ${e.errorCode}",
+                        e.errorCode
+                    )
+                } else {
+                    result.error(
+                        PlayIntegrityErrors.ATTESTATION_FAILED,
+                        "Play Integrity request failed",
+                        null
+                    )
+                }
+            }
     }
 
     private suspend fun runFullSecurityCheck(result: Result) = withContext(Dispatchers.Default) {

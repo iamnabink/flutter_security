@@ -27,6 +27,50 @@ void main() {
     );
   });
 
+  test('passes the server nonce and returns the Android token', () async {
+    MethodCall? received;
+    messenger.setMockMethodCallHandler(platform.methodChannel, (call) async {
+      received = call;
+      return {
+        'token': 'play-integrity-token',
+        'platform': 'android',
+        'timestamp': 1000,
+        'metadata': {
+          'packageName': 'com.example.app',
+          'requestType': 'classic'
+        },
+      };
+    });
+
+    final result = await platform.requestAttestation(nonce: 'server-nonce');
+
+    expect(received?.method, 'requestAttestation');
+    expect(received?.arguments, {'nonce': 'server-nonce'});
+    expect(result.token, 'play-integrity-token');
+    expect(result.platform, 'android');
+    expect(result.keyId, isNull);
+    expect(result.metadata['requestType'], 'classic');
+  });
+
+  for (final code in [
+    'INVALID_ARGUMENT',
+    'SERVICE_UNAVAILABLE',
+    'TRANSIENT_ERROR',
+    'ATTESTATION_FAILED',
+  ]) {
+    test('Play Integrity $code surfaces as AttestationException', () async {
+      messenger.setMockMethodCallHandler(platform.methodChannel, (call) async {
+        throw PlatformException(code: code, message: 'Play Integrity error');
+      });
+
+      await expectLater(
+        platform.requestAttestation(nonce: 'n'),
+        throwsA(
+            isA<AttestationException>().having((e) => e.code, 'code', code)),
+      );
+    });
+  }
+
   test('missing attestation result fails closed', () async {
     messenger.setMockMethodCallHandler(platform.methodChannel, (call) async {
       return null;

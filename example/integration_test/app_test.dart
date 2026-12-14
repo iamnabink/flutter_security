@@ -44,18 +44,23 @@ void main() {
     }
   });
 
-  testWidgets('attestation fails closed where it is not available',
+  testWidgets('attestation returns a token or fails with a mapped code',
       (tester) async {
     await openActions(tester);
     await tester.tap(find.text('Request Attestation'));
-    await tester.pumpAndSettle(const Duration(seconds: 2));
+    await tester.pumpAndSettle(const Duration(seconds: 5));
 
-    // Android: Play Integrity is not wired. iOS simulator: App Attest is
-    // unsupported. Neither may hand back a token.
-    expect(find.text('Attestation failed'), findsOneWidget);
-    expect(find.text('Attestation token'), findsNothing);
     if (Platform.isAndroid) {
-      expect(find.textContaining('UNSUPPORTED'), findsOneWidget);
+      // With Play services, even a sideloaded build gets a token (its
+      // verdict says the app is unrecognized); without them it must fail.
+      final gotToken = find.text('Attestation token').evaluate().isNotEmpty;
+      final failed = find.text('Attestation failed').evaluate().isNotEmpty;
+      expect(gotToken != failed, isTrue);
+      expect(find.textContaining('UNSUPPORTED'), findsNothing);
+    } else {
+      // The iOS simulator has no App Attest and must not hand back a token.
+      expect(find.text('Attestation failed'), findsOneWidget);
+      expect(find.text('Attestation token'), findsNothing);
     }
     await tester.tap(find.widgetWithText(TextButton, 'OK'));
     await tester.pumpAndSettle();

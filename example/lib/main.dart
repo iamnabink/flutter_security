@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_mastg_security/flutter_mastg_security.dart';
@@ -466,8 +469,12 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _requestAttestation() async {
-    // A real app gets the nonce from its server and verifies the token there.
-    const nonce = 'example-nonce-from-server';
+    // Demo only: a real app gets a single-use nonce from its server and
+    // verifies the token there. Play Integrity needs URL-safe base64.
+    final random = Random.secure();
+    final nonce = base64UrlEncode(
+      List<int>.generate(32, (_) => random.nextInt(256)),
+    );
     try {
       final result =
           await FlutterMastgSecurity.requestAttestation(nonce: nonce);

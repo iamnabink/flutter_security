@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.3.0
+
+* **Play Integrity attestation (Android):** `requestAttestation(nonce:)` now
+  returns a Play Integrity token (classic request) instead of throwing
+  `UNSUPPORTED`. Uses `com.google.android.play:integrity` 1.4.0, the newest
+  release that keeps `minSdk` 21. `configure(cloudProjectNumber:)` is passed
+  to the request when set.
+  * Play Integrity errors map to `AttestationException` codes:
+    `INVALID_ARGUMENT` (nonce or Cloud project number), `SERVICE_UNAVAILABLE`
+    (no or outdated Google Play), `TRANSIENT_ERROR` (network, quota, Google
+    servers; new code) and `ATTESTATION_FAILED`.
+  * The token is not decoded on the device: your server must verify it with
+    Google.
+* README: Play Integrity setup, an error-code table, and a step-by-step guide
+  to what the app and server must do with the token on Android and iOS.
+* Example app: the demo nonce is now random URL-safe base64.
+
 ## 1.2.0
 
 * **Overlay protection (Android)** against UI redressing and accessibility
