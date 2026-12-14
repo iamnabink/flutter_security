@@ -16,7 +16,7 @@ Multi-layer runtime security for Flutter apps, aligned with OWASP
 
 | Feature | Description | Android | iOS |
 |---------|-------------|---------|-----|
-| **Attestation** | App Attest (iOS); Play Integrity planned | ⏳ | ✅ |
+| **Attestation** | App Attest (iOS); Play Integrity planned ([PRs welcome](#contributing)) | ⏳ | ✅ |
 | **Root/Jailbreak Detection** | Multi-layer detection (Magisk, KernelSU, Cydia, etc.) | ✅ | ✅ |
 | **Emulator Detection** | Simulator/Emulator detection with scoring | ✅ | ✅ |
 | **Debugger Detection** | Anti-debugging (JDWP, ptrace, LLDB) | ✅ | ✅ |
@@ -32,7 +32,11 @@ Multi-layer runtime security for Flutter apps, aligned with OWASP
 | **Native Security** | C/C++ security layer | ✅ | - |
 
 ⏳ Android `requestAttestation` currently throws `AttestationException`
-with code `UNSUPPORTED` until Play Integrity is wired.
+with code `UNSUPPORTED` until Play Integrity is wired. Pull requests are
+welcome: fork [the repo](https://github.com/iamnabink/flutter_security), keep
+the `requestAttestation(nonce:)` API, map Play Integrity errors to
+`AttestationException` codes, add tests, and test on a build installed from a
+Play testing track (Play doesn't recognize sideloaded builds).
 
 ## Table of Contents
 
@@ -890,7 +894,10 @@ Future<void> secureApiCall() async {
 ## Contributing
 
 Issues and pull requests are welcome on
-[GitHub](https://github.com/iamnabink/flutter_security/issues). Security
+[GitHub](https://github.com/iamnabink/flutter_security): fork the repo,
+branch from `main`, and include tests (`flutter test`) with your change.
+Changes to native code need a check on a real device. Play Integrity support
+for Android is the most wanted contribution. Security
 issues: please report them privately through the contact on
 [nabrajkhadka.com.np](https://nabrajkhadka.com.np) instead of a public issue.
 
