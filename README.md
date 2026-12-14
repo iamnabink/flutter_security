@@ -16,7 +16,7 @@ Multi-layer runtime security for Flutter apps, aligned with OWASP
 
 | Feature | Description | Android | iOS |
 |---------|-------------|---------|-----|
-| **Attestation** | Play Integrity (Android), App Attest (iOS) | ✅ | ✅ |
+| **Attestation** | Play Integrity (Android), App Attest (iOS). **Not automatic:** needs your server, see the [Attestation Integration Guide](#attestation-integration-guide) | ✅ | ✅ |
 | **Root/Jailbreak Detection** | Multi-layer detection (Magisk, KernelSU, Cydia, etc.) | ✅ | ✅ |
 | **Emulator Detection** | Simulator/Emulator detection with scoring | ✅ | ✅ |
 | **Debugger Detection** | Anti-debugging (JDWP, ptrace, LLDB) | ✅ | ✅ |
@@ -32,8 +32,8 @@ Multi-layer runtime security for Flutter apps, aligned with OWASP
 | **Native Security** | C/C++ security layer | ✅ | - |
 
 ✅ for attestation means the plugin **fetches the token**. The token protects
-nothing until your server verifies it: see
-[Attestation: what you still need to do](#attestation-what-you-still-need-to-do).
+nothing until your server verifies it: follow the
+[Attestation Integration Guide](#attestation-integration-guide).
 
 ## Table of Contents
 
@@ -42,6 +42,7 @@ nothing until your server verifies it: see
 - [Quick Start](#quick-start)
 - [Configuration](#configuration)
 - [Platform Setup](#platform-setup)
+- [Attestation Integration Guide](#attestation-integration-guide)
 - [API Reference](#api-reference)
 - [Screen Protection](#screen-protection)
 - [Overlay Protection](#overlay-protection)
@@ -415,24 +416,7 @@ The plugin automatically adds required permissions. No manual changes needed.
 
 #### 2. Play Integrity
 
-`requestAttestation` uses a classic Play Integrity request (library
-`com.google.android.play:integrity`, added by the plugin).
-
-1. In Play Console → Test and release → App integrity → **Play Integrity
-   API**, link a Google Cloud project. Your server calls Google with a service
-   account from that project.
-2. Pass `cloudProjectNumber` to `configure()` if the app is not distributed
-   through Google Play or its Cloud project is not linked in Play Console.
-   Otherwise it is optional.
-3. The nonce must be URL-safe base64 without line breaks, 16 to 500
-   characters (32 random bytes encode to 43 or 44).
-4. Classic requests have a daily quota (10,000 per app by default; you can
-   ask Google for more). Call attestation before sensitive actions, not on
-   every API call.
-5. A sideloaded build still gets a token, but its verdict says the app is not
-   recognized. Test real verdicts with a build installed from a Play testing
-   track. Devices without Google Play (for example, Huawei) fail with
-   `SERVICE_UNAVAILABLE`.
+Needed only for attestation: see step 1 of the [Attestation Integration Guide](#attestation-integration-guide).
 
 #### 3. Get Your App Signature
 
@@ -508,11 +492,7 @@ Add to `ios/Runner/Info.plist` for proxy and jailbreak app detection:
 
 #### 2. App Attest Setup
 
-1. In [Apple Developer Portal](https://developer.apple.com), enable App Attest for your App ID
-2. In Xcode: **Signing & Capabilities** → **+ Capability** → **App Attest**
-3. Set `com.apple.developer.devicecheck.appattest-environment` to
-   `production` in the release entitlements. The default, `development`,
-   gives tokens your production server must reject.
+Needed only for attestation: see step 2 of the [Attestation Integration Guide](#attestation-integration-guide).
 
 #### 3. Minimum iOS Version
 
@@ -522,6 +502,194 @@ platform :ios, '14.0'
 ```
 With Swift Package Manager, set the iOS deployment target of the Runner
 target to 14.0 or later.
+
+---
+
+## Attestation Integration Guide
+
+Attestation is **not automatic**. `requestAttestation` only returns a token
+from Google or Apple. The token protects nothing until your server checks it
+and refuses requests that fail. You need all eight steps below; the plugin
+covers only the token itself.
+
+| Step | Who | What |
+|------|-----|------|
+| 1 | You, once | Play Console: link a Google Cloud project |
+| 2 | You, once | Xcode / Apple Developer: App Attest capability and entitlement |
+| 3 | Server | Endpoint that issues single-use nonces |
+| 4 | App | Get a nonce, call `requestAttestation`, send the token with the sensitive request |
+| 5 | Server | Verify Android tokens with Google |
+| 6 | Server | Verify iOS attestations and assertions |
+| 7 | Server | Allow or deny, and decide which actions need attestation |
+| 8 | You | Test it, including the failures |
+
+Never decide on the device: a rooted or hooked phone can fake any local
+result, and the server is the only place a check can't be skipped.
+
+### 1. Android: Play Console setup
+
+1. Play Console → Test and release → App integrity → **Play Integrity API**:
+   link a Google Cloud project, and enable the Play Integrity API in it.
+2. In that Cloud project, create a service account for your server.
+3. Pass `cloudProjectNumber` to `configure()` if the app is not distributed
+   through Google Play or its Cloud project is not linked in Play Console.
+   Otherwise it is optional.
+4. Note the **app signing key** SHA-256 (Play Console → App integrity → App
+   signing). Your server compares it in step 5. It is not your upload key.
+
+The plugin uses a *classic* request (`com.google.android.play:integrity`
+1.4.0, added for you). Classic requests have a daily quota, 10,000 per app by
+default; you can ask Google for more.
+
+### 2. iOS: App Attest setup
+
+1. In the [Apple Developer Portal](https://developer.apple.com), enable App
+   Attest for your App ID.
+2. In Xcode: **Signing & Capabilities** → **+ Capability** → **App Attest**.
+3. Set `com.apple.developer.devicecheck.appattest-environment` to
+   `production` in the release entitlements. The default, `development`,
+   gives tokens your production server must reject.
+4. Note your **Team ID** and **bundle ID**: the server checks them in step 6.
+
+App Attest needs iOS 14+ and a real device; the simulator always fails with
+`SERVICE_UNAVAILABLE`.
+
+### 3. Server: issue a nonce
+
+Add an endpoint such as `POST /attestation/nonce` that returns
+`{ "nonce": "..." }`:
+
+- Generate at least 16 random bytes (32 is a good size) with a secure random
+  generator and encode them as **URL-safe base64**. Play Integrity rejects
+  anything else, and one format keeps both platforms the same.
+- Store it against the user's session, mark it single-use, and let it expire
+  within a few minutes.
+- For a high-risk action, tie the nonce to that action (for example, the
+  transfer being confirmed) so its token can't be used for a different one.
+
+### 4. App: request the token and send it
+
+```dart
+Future<Map<String, Object?>> attest(String nonce) async {
+  for (var attempt = 1; ; attempt++) {
+    try {
+      final att = await FlutterMastgSecurity.requestAttestation(nonce: nonce);
+      return {
+        'platform': att.platform,
+        'token': att.token,
+        if (att.keyId != null) 'keyId': att.keyId, // iOS
+        if (att.platform == 'ios')
+          'isAttestation': att.metadata['isAttestation'], // false = assertion
+      };
+    } on AttestationException catch (e) {
+      if (e.code != 'TRANSIENT_ERROR' || attempt == 3) rethrow;
+      await Future<void>.delayed(Duration(seconds: attempt * 2));
+    }
+  }
+}
+
+// Before a sensitive request:
+final nonce = await api.getAttestationNonce();
+final attestation = await attest(nonce);
+await api.confirmTransfer(transferId: id, attestation: attestation);
+```
+
+Handle failures by code. Never treat a failure as a pass:
+
+| Code | Meaning | What to do |
+|------|---------|------------|
+| `INVALID_ARGUMENT` | Bad nonce format or Cloud project number | Bug: fix it, don't retry |
+| `SERVICE_UNAVAILABLE` | No or outdated Google Play (for example, Huawei); iOS below 14 or no App Attest (simulator) | Tell the server, and let its policy decide (step 7) |
+| `TRANSIENT_ERROR` | Network, quota or Google server problem (Android) | Retry a few times with backoff (as above), then fail |
+| `ATTESTATION_FAILED`, `ASSERTION_FAILED`, `KEY_GENERATION_FAILED`, `HASH_FAILED` | The platform refused | Fail closed |
+
+Ask for attestation before sensitive actions (login on a new device, device
+binding, transfers, adding a payee, changing a PIN), not on every API call.
+
+### 5. Server: verify an Android token
+
+Only Google can decrypt the token. Call the Play Integrity API with the
+service account from step 1 (OAuth scope
+`https://www.googleapis.com/auth/playintegrity`, or Google's client library):
+
+```http
+POST https://playintegrity.googleapis.com/v1/{packageName}:decodeIntegrityToken
+Authorization: Bearer <service account access token>
+Content-Type: application/json
+
+{ "integrityToken": "<token from the app>" }
+```
+
+Then check `tokenPayloadExternal`:
+
+- `requestDetails.nonce` is the nonce you issued, still unused (mark it used
+  now), and `requestDetails.timestampMillis` is recent.
+- `requestDetails.requestPackageName` is your package name.
+- `appIntegrity.appRecognitionVerdict` is `PLAY_RECOGNIZED`.
+- `appIntegrity.certificateSha256Digest` contains your app signing key from
+  step 1 (base64url-encoded SHA-256).
+- `deviceIntegrity.deviceRecognitionVerdict` contains
+  `MEETS_DEVICE_INTEGRITY` (or `MEETS_STRONG_INTEGRITY` for your riskiest
+  actions).
+- Optional: `accountDetails.appLicensingVerdict` is `LICENSED`.
+
+### 6. Server: verify an iOS token
+
+iOS sends two kinds of token, told apart by `isAttestation`. In both, the
+plugin's *client data hash* is the SHA-256 of the nonce string (UTF-8). Follow
+Apple's *Validating apps that connect to your server*, or use a maintained
+library that does.
+
+**Attestation** (first call on an install, `isAttestation: true`). Decode the
+CBOR object, then check:
+
+- The certificate chain (`x5c`) ends at Apple's App Attestation root CA.
+- SHA-256(`authData` + client data hash) equals the value in the leaf
+  certificate's extension `1.2.840.113635.100.8.2`.
+- SHA-256 of the leaf certificate's public key equals `keyId`, and so does
+  the credential id in `authData`.
+- `rpIdHash` is SHA-256 of `TEAMID.bundle.id` (step 2).
+- The counter is 0, and the environment (`aaguid`) is `appattest`, not
+  `appattestdevelop`, in production.
+- The nonce is the one you issued and is still unused (mark it used).
+
+Then store the public key and a counter of 0 for that `keyId`.
+
+**Assertion** (every later call, `isAttestation: false`):
+
+- Look up the public key stored for `keyId`. Unknown key: reject.
+- Check the signature over SHA-256(`authenticatorData` + client data hash)
+  with that key.
+- `rpIdHash` matches, and the counter is higher than the stored one; save
+  the new counter.
+- The nonce is the one you issued and is still unused.
+
+The key belongs to the app install, not the user: a reinstall or a new phone
+sends a fresh attestation, so accept new keys for an existing user (and treat
+it like a new device if that matters to you).
+
+### 7. Server: decide
+
+- Allow the request only when every check passes; otherwise refuse it.
+- Return a plain error to the app, never the verdict details, and keep the
+  details in your server logs.
+- Decide which endpoints require attestation, and what to do with devices
+  that can't attest (`SERVICE_UNAVAILABLE`): block them, or allow them with a
+  stronger step such as OTP and lower limits. Never let them through silently.
+- Keep enforcing limits and authorization on the server as before:
+  attestation is one more signal, not a replacement.
+
+### 8. Test it
+
+- **Android:** install from a Play internal testing track. A sideloaded or
+  debug build still gets a token, but its verdict is not `PLAY_RECOGNIZED`,
+  so your server should refuse it.
+- **iOS:** use a real device. Debug builds use the `development`
+  environment, which your production server should refuse.
+- **Failures to test on the server:** a reused nonce, an expired nonce, a
+  token from another app or package, a sideloaded build, a rooted or
+  jailbroken device, an iOS assertion with an old counter, and a missing
+  token. Each must be refused.
 
 ---
 
@@ -602,104 +770,14 @@ try {
   );
   await api.verifyAttestation(result.token); // verify server-side
 } on AttestationException catch (e) {
-  // Fail closed: do not allow the high-risk operation. See the codes below.
+  // Fail closed: do not allow the high-risk operation.
+  // Error codes: step 4 of the Attestation Integration Guide.
 }
 ```
 
 `AttestationResult` holds `token`, `platform` (`android` or `ios`), `keyId`
-(iOS only) and `metadata` (`isAttestation` on iOS).
-
-#### Attestation: who does what
-
-An attestation token proves nothing until **your server** checks it. The
-plugin only fetches it.
-
-| Who | Does |
-|-----|------|
-| Plugin | Gets the token from Play Integrity (Android) or App Attest (iOS) and maps failures to `AttestationException` codes |
-| Your app | Asks the server for a nonce, sends the token with the sensitive request, and fails closed on any error |
-| Your server | Issues single-use nonces, verifies the token with Apple or Google, checks the verdict (nonce, app id, signing certificate, device integrity) and allows or denies the request |
-
-Flow: server nonce → `requestAttestation(nonce:)` → token sent with the
-request → server verifies → allow or deny. Never decide on the device: a
-rooted or hooked phone can fake any local result.
-
-#### Attestation: what you still need to do
-
-The plugin's job ends when it hands you a token. These steps are yours.
-
-**1. Server: issue a nonce**
-
-- Generate at least 16 random bytes with a secure random generator and encode
-  them as URL-safe base64 (Play Integrity rejects anything else).
-- Store it against the user's session, make it single-use, and let it expire
-  within a few minutes.
-- For a high-risk action, tie the nonce to that action (for example, the
-  transfer being confirmed) so a token can't be reused for a different one.
-
-**2. App: request the token and send it**
-
-```dart
-final nonce = await api.getAttestationNonce();
-final att = await FlutterMastgSecurity.requestAttestation(nonce: nonce);
-await api.confirmTransfer(
-  transferId: id,
-  attestation: {
-    'platform': att.platform,
-    'token': att.token,
-    if (att.keyId != null) 'keyId': att.keyId,                 // iOS
-    'isAttestation': att.metadata['isAttestation'] ?? true,  // iOS: false = assertion
-  },
-);
-```
-
-Handle failures by code. Never treat a failure as a pass:
-
-| Code | Meaning | What to do |
-|------|---------|------------|
-| `INVALID_ARGUMENT` | Bad nonce format or Cloud project number | Bug: fix it, don't retry |
-| `SERVICE_UNAVAILABLE` | No or outdated Google Play (Android); iOS below 14 or no App Attest (simulator) | Let your server's policy decide: block, or require a stronger step such as OTP with lower limits |
-| `TRANSIENT_ERROR` | Network, quota or Google server problem (Android) | Retry a few times with backoff, then fail |
-| `ATTESTATION_FAILED`, `ASSERTION_FAILED`, `KEY_GENERATION_FAILED`, `HASH_FAILED` | The platform refused | Fail closed |
-
-**3. Server: verify an Android token**
-
-- Send the token to Google's `decodeIntegrityToken` endpoint of the Play
-  Integrity API, with a service account of the linked Cloud project. Only
-  Google can decrypt it.
-- Check the decoded verdict:
-  - `requestDetails.nonce` is the nonce you issued, still unused, and
-    `requestDetails.timestampMillis` is recent.
-  - `requestDetails.requestPackageName` is your package name.
-  - `appIntegrity.appRecognitionVerdict` is `PLAY_RECOGNIZED`.
-  - `appIntegrity.certificateSha256Digest` contains your **app signing key**
-    (from Play Console, not the upload key).
-  - `deviceIntegrity.deviceRecognitionVerdict` contains
-    `MEETS_DEVICE_INTEGRITY` (or `MEETS_STRONG_INTEGRITY` for your riskiest
-    actions).
-  - Optional: `accountDetails.appLicensingVerdict` is `LICENSED`.
-
-**4. Server: verify an iOS token**
-
-iOS sends two kinds of token, told apart by `isAttestation`:
-
-- **Attestation** (first call on an install, `isAttestation: true`): validate
-  it as Apple describes in *Validating apps that connect to your server*:
-  the certificate chain ends at Apple's App Attestation root CA, the
-  `rpIdHash` is the SHA-256 of `TEAMID.bundle.id`, the key id matches
-  `keyId`, the environment is `appattest` (production), and the embedded
-  nonce matches. The plugin's client data hash is the SHA-256 of the nonce
-  string (UTF-8). Then store the public key and a counter for that `keyId`.
-- **Assertion** (every later call, `isAttestation: false`): check the
-  signature with the stored public key, check that the counter went up, then
-  save the new counter.
-- The key belongs to the app install, not the user: a reinstall or a new
-  phone sends a fresh attestation.
-
-**5. Server: decide**
-
-Allow the request only when every check passes. Return a plain error to the
-app, never the verdict details, and keep the details in your server logs.
+(iOS only) and `metadata` (`isAttestation` on iOS). Calling this alone protects
+nothing: follow the [Attestation Integration Guide](#attestation-integration-guide).
 
 ### Device Info
 
@@ -1003,9 +1081,8 @@ SecurityGate(
 
 ### Server-Side Attestation Flow
 
-Works on Android (Play Integrity) and iOS (App Attest). The server's checks
-are listed in
-[Attestation: what you still need to do](#attestation-what-you-still-need-to-do).
+Works on Android (Play Integrity) and iOS (App Attest). The full setup and
+the server's checks are in the [Attestation Integration Guide](#attestation-integration-guide).
 
 ```dart
 Future<void> secureApiCall() async {

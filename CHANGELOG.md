@@ -13,8 +13,9 @@
     servers; new code) and `ATTESTATION_FAILED`.
   * The token is not decoded on the device: your server must verify it with
     Google.
-* README: Play Integrity setup, an error-code table, and a step-by-step guide
-  to what the app and server must do with the token on Android and iOS.
+* README: new **Attestation Integration Guide**, an eight-step guide from
+  Play Console and App Attest setup to server verification and testing,
+  linked from the feature table, with an error-code table.
 * Example app: the demo nonce is now random URL-safe base64.
 
 ## 1.2.0
