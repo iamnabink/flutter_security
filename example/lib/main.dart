@@ -328,7 +328,9 @@ class _HomePageState extends State<HomePage> {
             ),
             const Divider(),
             _buildInfoRow('Platform', _deviceInfo?.platform ?? '-'),
-            _buildInfoRow('Model', _deviceInfo?.model ?? '-'),
+            // A hardware identifier, not the marketing name: iPhone13,3 is an
+            // iPhone 12 Pro.
+            _buildInfoRow('Model (hardware ID)', _deviceInfo?.model ?? '-'),
             _buildInfoRow('OS Version', _deviceInfo?.osVersion ?? '-'),
             _buildInfoRow('App Version', _deviceInfo?.appVersion ?? '-'),
             _buildInfoRow('Install Source', _deviceInfo?.installSource ?? '-'),

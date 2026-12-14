@@ -3,6 +3,10 @@ import 'security_threat.dart';
 /// Comprehensive device security information
 class DeviceSecurityInfo {
   final String platform;
+
+  /// Hardware model: `Build.MODEL` on Android, and on iOS the hardware
+  /// identifier rather than the marketing name (`iPhone13,3` is an
+  /// iPhone 12 Pro).
   final String? model;
   final String? manufacturer;
   final String? osVersion;
