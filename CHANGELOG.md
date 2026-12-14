@@ -13,9 +13,21 @@
     servers; new code) and `ATTESTATION_FAILED`.
   * The token is not decoded on the device: your server must verify it with
     Google.
-* README: new **Attestation Integration Guide**, an eight-step guide from
-  Play Console and App Attest setup to server verification and testing,
-  linked from the feature table, with an error-code table.
+  * **Behavior change:** on Android, `requestAttestation` no longer always
+    throws `UNSUPPORTED`; it returns a token on devices with Google Play.
+    Make sure your server verifies that token before you rely on it.
+* README:
+  * New **Attestation Integration Guide**, an eight-step guide from Play
+    Console and App Attest setup to server verification and testing, linked
+    from the feature table, with an error-code table.
+  * New **How It Works** section: a chart of the Dart, Android, iOS and server
+    layers, and the flow of a security check.
+  * Play App Signing: use the app signing key's SHA-256 from Play Console,
+    not the upload key or SHA-1.
+  * SSL pinning: an `openssl` command to get a host's SPKI pin, and why the
+    server must renew its certificate with the same key (or ship the new pin
+    first).
+  * The iOS device model is a hardware identifier (for example, `iPhone13,3` is an iPhone 12 Pro).
 * Example app: the demo nonce is now random URL-safe base64.
 
 ## 1.2.0
