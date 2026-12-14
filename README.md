@@ -40,6 +40,7 @@ Play testing track (Play doesn't recognize sideloaded builds).
 
 ## Table of Contents
 
+- [How It Works](#how-it-works)
 - [Installation](#installation)
 - [Quick Start](#quick-start)
 - [Configuration](#configuration)
@@ -50,6 +51,60 @@ Play testing track (Play doesn't recognize sideloaded builds).
 - [Security Features](#security-features)
 - [Examples](#examples)
 - [Threat Codes](#threat-codes)
+
+---
+
+## How It Works
+
+```text
+                 Your Flutter app
+   FlutterMastgSecurity.*  ·  SecurityGate  ·  ScreenProtectionScope
+                         │
+┌────────────────────────▼─────────────────────────────────────┐
+│ Dart (lib/)                                                  │
+│  • SecurityConfig decides which threats block (isSecure)     │
+│  • SSL pinning: PinnedHttpOverrides, pure Dart, checked on   │
+│    every TLS handshake                                       │
+│  • MethodChannel …/security · EventChannel …/screen_capture  │
+└──────────────┬───────────────────────────────┬───────────────┘
+               │                               │
+┌──────────────▼────────────────┐ ┌────────────▼────────────────┐
+│ Android (Kotlin)              │ │ iOS (Swift)                 │
+│  Root, emulator, debugger,    │ │  Jailbreak, simulator,      │
+│  hooking, proxy, VPN,         │ │  debugger, hooking (Frida), │
+│  developer options/ADB,       │ │  proxy, VPN, install source │
+│  accessibility services,      │ │  Screen capture mask        │
+│  install source, signature    │ │  App Attest                 │
+│  FLAG_SECURE, overlay guard   │ │                             │
+│        │ JNI                  │ │                             │
+│  C layer: root, emulator,     │ │                             │
+│  debugger, hooking, proxy,    │ │                             │
+│  VPN                          │ │                             │
+└───────────────────────────────┘ └──────────────┬──────────────┘
+                                                 │ attestation token
+                                       ┌─────────▼─────────┐
+                                       │    Your server    │
+                                       │ verifies, decides │
+                                       └───────────────────┘
+```
+
+Flow of a security check:
+
+1. `configure(config: ...)` stores your `SecurityConfig` (once, at startup).
+2. `runSecurityCheck()` asks the native side, which runs every detector
+   (Android: Kotlin plus the C layer, harder to hook from Java) and returns
+   the raw signals and threats.
+3. The Dart side applies your `SecurityConfig` to each threat to decide
+   whether it blocks, and sets `isSecure`.
+4. `SecurityGate` (or your own code) shows the app or a blocked screen.
+
+Protections such as screen and overlay protection change the app's window
+directly. Attestation is the only part that leaves the device: the token goes
+to your server, which decides.
+
+Every local check runs on a device the attacker may control, so treat them as
+layers that raise the cost of an attack. Money, accounts and permissions must
+still be enforced on the server.
 
 ---
 
