@@ -112,6 +112,24 @@ abstract class FlutterMastgSecurityPlatform extends PlatformInterface {
         'disableScreenProtection() has not been implemented.');
   }
 
+  /// Enable protection against overlays and untrusted accessibility services.
+  Future<bool> enableOverlayProtection() {
+    throw UnimplementedError(
+        'enableOverlayProtection() has not been implemented.');
+  }
+
+  /// Disable protection against overlays and untrusted accessibility services.
+  Future<bool> disableOverlayProtection() {
+    throw UnimplementedError(
+        'disableOverlayProtection() has not been implemented.');
+  }
+
+  /// Package names of enabled accessibility services from untrusted sources.
+  Future<List<String>> getUntrustedAccessibilityServices() {
+    throw UnimplementedError(
+        'getUntrustedAccessibilityServices() has not been implemented.');
+  }
+
   /// Emits whether the app is currently being recorded, mirrored or shared.
   Stream<bool> get screenCaptureChanges {
     throw UnimplementedError('screenCaptureChanges has not been implemented.');

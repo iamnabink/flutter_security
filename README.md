@@ -27,6 +27,7 @@ Multi-layer runtime security for Flutter apps, aligned with OWASP
 | **Developer Options / ADB** | Developer mode and USB debugging signals | ✅ | - |
 | **SSL Pinning** | SPKI pinning checked on every TLS handshake | ✅ | ✅ |
 | **Screen Protection** | Block screenshots/recording, detect screen capture | ✅ | ✅ |
+| **Overlay Protection** | Hide overlays, drop obscured taps, restrict accessibility, detect untrusted accessibility services | ✅ | n/a |
 | **String Obfuscation** | Hide literals from static string dumps (not encryption) | ✅ | ✅ |
 | **Native Security** | C/C++ security layer | ✅ | - |
 
@@ -41,6 +42,7 @@ with code `UNSUPPORTED` until Play Integrity is wired.
 - [Platform Setup](#platform-setup)
 - [API Reference](#api-reference)
 - [Screen Protection](#screen-protection)
+- [Overlay Protection](#overlay-protection)
 - [Security Features](#security-features)
 - [Examples](#examples)
 - [Threat Codes](#threat-codes)
@@ -53,7 +55,7 @@ Add to your `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  flutter_mastg_security: ^1.1.0
+  flutter_mastg_security: ^1.2.0
 ```
 
 Or run:
@@ -310,6 +312,7 @@ How pinning behaves:
 | `blockOnVpn` | `bool` | `false` | If `true`, VPN connection blocks |
 | `blockOnDeveloperOptions` | `bool` | `false` | If `true`, Android Developer Options enabled blocks |
 | `blockOnAdb` | `bool` | `false` | If `true`, Android USB debugging (ADB) enabled blocks |
+| `blockOnUntrustedAccessibilityService` | `bool` | `false` | If `true`, an enabled Android accessibility service that is neither preinstalled nor from a trusted store blocks (on in `banking` and `enterprise`) |
 
 Available presets:
 - `SecurityConfig.development()`
@@ -468,6 +471,9 @@ final isDevOptions = await FlutterMastgSecurity.isDeveloperOptionsEnabled();
 
 // Android only: USB debugging (ADB)
 final isAdbEnabled = await FlutterMastgSecurity.isAdbEnabled();
+
+// Android only: enabled accessibility services from untrusted sources
+final services = await FlutterMastgSecurity.getUntrustedAccessibilityServices();
 ```
 
 ### Attestation
@@ -573,6 +579,53 @@ FlutterMastgSecurity.screenCaptureChanges.listen((isCaptured) {
 `addScreenRecordingCallback` on Android 15+ (always `false` on Android 14 and
 lower, where `FLAG_SECURE` still blanks captures). While you listen on iOS,
 the native black mask is not shown so your app can render its own warning.
+
+---
+
+## Overlay Protection
+
+Protects against UI redressing (tapjacking, fake login/OTP overlays) and
+accessibility misuse such as keylogging (OWASP MASVS-PLATFORM-3, CWE-1021).
+Turn it on once at startup:
+
+```dart
+await FlutterMastgSecurity.enableOverlayProtection();
+```
+
+On Android it applies to the whole activity window, so every Flutter screen
+is covered:
+
+| Control | Android | Effect |
+|---------|---------|--------|
+| `setHideOverlayWindows(true)` | 12+ | Other apps' overlay windows are hidden while the app is visible |
+| `filterTouchesWhenObscured` | all | Touches that pass through another app's window are dropped |
+| `accessibilityDataSensitive` | 14+ | Accessibility services that are not accessibility tools can't read the screen, get text events or act on it |
+
+TalkBack, Switch Access and Voice Access are accessibility tools and keep
+working. The plugin declares `HIDE_OVERLAY_WINDOWS` (install-time, no prompt).
+
+Limits:
+
+- On Android 11 and lower, a screen-dimmer or blue-light app draws an overlay
+  over the whole screen, so the app ignores taps while it is on.
+- On Android 13 and lower, a malicious accessibility service can still read
+  the screen. Detect it and warn or block sensitive actions:
+
+```dart
+final services = await FlutterMastgSecurity.getUntrustedAccessibilityServices();
+if (services.isNotEmpty) {
+  // Ask the user to turn them off, or block login/transfers.
+}
+```
+
+A service counts as untrusted unless it is preinstalled or was installed from
+a trusted store. Its own `isAccessibilityTool` claim is ignored, since
+sideloaded malware can declare it. `runSecurityCheck()` reports it as
+`UNTRUSTED_ACCESSIBILITY_SERVICE`; set `blockOnUntrustedAccessibilityService`
+to make it blocking.
+
+iOS: `enableOverlayProtection` is a no-op that returns `true` (apps can't draw
+over other apps), and `getUntrustedAccessibilityServices` is always empty.
 
 ---
 
@@ -772,6 +825,7 @@ Future<void> secureApiCall() async {
 | `VPN_DETECTED` | Medium | VPN is active |
 | `DEVELOPER_OPTIONS_ENABLED` | Medium | Android Developer Options enabled |
 | `ADB_ENABLED` | High | Android USB debugging enabled |
+| `UNTRUSTED_ACCESSIBILITY_SERVICE` | High | Android accessibility service from an untrusted source is enabled |
 | `DEBUG_BUILD` | Low | App is debug build |
 | `SIGNATURE_MISMATCH` | Critical | App signature mismatch |
 

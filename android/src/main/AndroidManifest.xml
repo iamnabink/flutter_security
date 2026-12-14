@@ -8,8 +8,16 @@
     <!-- Android 15+ screen recording / sharing detection (install-time, no prompt) -->
     <uses-permission android:name="android.permission.DETECT_SCREEN_RECORDING" />
 
+    <!-- Android 12+ overlay protection: Window.setHideOverlayWindows (install-time, no prompt) -->
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
+
     <!-- Package visibility for security checks (Android 11+) -->
     <queries>
+        <!-- Accessibility service apps, so their installer can be checked -->
+        <intent>
+            <action android:name="android.accessibilityservice.AccessibilityService" />
+        </intent>
+
         <!-- Root detection apps -->
         <package android:name="com.topjohnwu.magisk" />
         <package android:name="eu.chainfire.supersu" />

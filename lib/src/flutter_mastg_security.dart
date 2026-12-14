@@ -140,6 +140,44 @@ class FlutterMastgSecurity {
     return _platform.disableScreenProtection();
   }
 
+  /// Protect the app against UI redressing (overlay/tapjacking) and
+  /// accessibility misuse (OWASP MASVS-PLATFORM-3, CWE-1021).
+  ///
+  /// Android, applied to the whole activity window:
+  /// * 12+: other apps' overlay windows are hidden while the app is visible
+  ///   (`setHideOverlayWindows`).
+  /// * All versions: touches that pass through another app's window are
+  ///   dropped (`filterTouchesWhenObscured`). On Android 11 and lower a
+  ///   screen-dimmer app can then make the app ignore taps.
+  /// * 14+: accessibility services that are not accessibility tools can't
+  ///   read the screen or act on it (`accessibilityDataSensitive`).
+  ///   TalkBack, Switch Access and Voice Access keep working.
+  ///
+  /// On Android 13 and lower, pair it with
+  /// [getUntrustedAccessibilityServices] to warn about or block services that
+  /// could log what the user types.
+  ///
+  /// iOS: no-op that returns `true`; apps can't draw over other apps or read
+  /// them through accessibility.
+  static Future<bool> enableOverlayProtection() {
+    return _platform.enableOverlayProtection();
+  }
+
+  /// Undo [enableOverlayProtection].
+  static Future<bool> disableOverlayProtection() {
+    return _platform.disableOverlayProtection();
+  }
+
+  /// Package names of enabled Android accessibility services that are neither
+  /// preinstalled nor installed from a trusted store. Such a service can read
+  /// the screen, log typed text and tap on the user's behalf.
+  ///
+  /// A service's own `isAccessibilityTool` claim is not trusted. Always empty
+  /// on iOS.
+  static Future<List<String>> getUntrustedAccessibilityServices() {
+    return _platform.getUntrustedAccessibilityServices();
+  }
+
   /// Emits `true` while the app is being recorded, mirrored or screen-shared,
   /// and `false` when that stops. The current state is emitted on listen.
   ///
@@ -154,7 +192,8 @@ class FlutterMastgSecurity {
 
   /// Quick security check (faster, less comprehensive)
   ///
-  /// Checks root, emulator, debugger, hooking, proxy, and VPN
+  /// Checks root, emulator, debugger, hooking, proxy, VPN, developer
+  /// options, ADB and untrusted accessibility services
   /// Uses the configured [SecurityConfig] to determine blocking behavior
   static Future<SecurityStatus> quickSecurityCheck() async {
     final results = await Future.wait([
@@ -166,6 +205,7 @@ class FlutterMastgSecurity {
       isVpnActive(),
       isDeveloperOptionsEnabled(),
       isAdbEnabled(),
+      getUntrustedAccessibilityServices().then((p) => p.isNotEmpty),
     ]);
 
     final threats = <SecurityThreat>[];
@@ -248,6 +288,15 @@ class FlutterMastgSecurity {
       ));
     }
 
+    if (results[8]) {
+      threats.add(SecurityThreat(
+        code: ThreatCodes.untrustedAccessibilityService,
+        severity: ThreatSeverity.high,
+        message: 'Untrusted accessibility service is enabled',
+        isBlocking: _config.blockOnUntrustedAccessibilityService,
+      ));
+    }
+
     return SecurityStatus(
       isSecure: !threats.any((t) => t.isBlocking),
       threats: threats,
@@ -300,6 +349,9 @@ class FlutterMastgSecurity {
           break;
         case ThreatCodes.adbEnabled:
           isBlocking = _config.blockOnAdb;
+          break;
+        case ThreatCodes.untrustedAccessibilityService:
+          isBlocking = _config.blockOnUntrustedAccessibilityService;
           break;
         case ThreatCodes.debugBuild:
         case 'DEBUGGABLE':

@@ -159,6 +159,13 @@ public class FlutterMastgSecurityPlugin: NSObject, FlutterPlugin, FlutterStreamH
         case "disableScreenProtection":
             result(disableScreenProtection())
 
+        // iOS apps can't draw over other apps or read them via accessibility.
+        case "enableOverlayProtection", "disableOverlayProtection":
+            result(true)
+
+        case "getUntrustedAccessibilityServices":
+            result([String]())
+
         default:
             result(FlutterMethodNotImplemented)
         }

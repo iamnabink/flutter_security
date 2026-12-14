@@ -84,4 +84,6 @@ abstract class ThreatCodes {
   static const String developerOptionsEnabled = 'DEVELOPER_OPTIONS_ENABLED';
   static const String adbEnabled = 'ADB_ENABLED';
   static const String untrustedInstallSource = 'UNTRUSTED_INSTALL_SOURCE';
+  static const String untrustedAccessibilityService =
+      'UNTRUSTED_ACCESSIBILITY_SERVICE';
 }

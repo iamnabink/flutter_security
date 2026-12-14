@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.view.View
 import android.view.WindowManager
 import android.util.Log
 import androidx.annotation.RequiresApi
@@ -52,6 +53,7 @@ class FlutterMastgSecurityPlugin : FlutterPlugin, MethodCallHandler, ActivityAwa
     private var activity: Activity? = null
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var nativeLibLoaded = false
+    private var overlayProtectionEnabled = false
 
     // Detectors
     private lateinit var emulatorDetector: EmulatorDetector
@@ -60,6 +62,7 @@ class FlutterMastgSecurityPlugin : FlutterPlugin, MethodCallHandler, ActivityAwa
     private lateinit var vpnDetector: VpnDetector
     private lateinit var debuggerDetector: DebuggerDetector
     private lateinit var developerOptionsDetector: DeveloperOptionsDetector
+    private lateinit var accessibilityServiceDetector: AccessibilityServiceDetector
 
     companion object {
         private const val TAG = "FlutterMastgSecurity"
@@ -111,6 +114,9 @@ class FlutterMastgSecurityPlugin : FlutterPlugin, MethodCallHandler, ActivityAwa
         proxyDetector = ProxyDetector(context) { nativeCheck { nativeIsProxyEnabled() } }
         vpnDetector = VpnDetector(context) { nativeCheck { nativeIsVpnActive() } }
         developerOptionsDetector = DeveloperOptionsDetector(context)
+        accessibilityServiceDetector = AccessibilityServiceDetector(context) {
+            it in TRUSTED_INSTALLERS
+        }
         debuggerDetector = DebuggerDetector(
             context,
             nativeCheck = { nativeCheck { nativeIsDebuggerAttached() } },
@@ -171,6 +177,10 @@ class FlutterMastgSecurityPlugin : FlutterPlugin, MethodCallHandler, ActivityAwa
             "isVpnActive" -> result.success(vpnDetector.isVpnActive())
             "enableScreenProtection" -> result.success(setScreenProtection(true))
             "disableScreenProtection" -> result.success(setScreenProtection(false))
+            "enableOverlayProtection" -> result.success(setOverlayProtection(true))
+            "disableOverlayProtection" -> result.success(setOverlayProtection(false))
+            "getUntrustedAccessibilityServices" ->
+                result.success(accessibilityServiceDetector.untrustedServicePackages())
             else -> result.notImplemented()
         }
     }
@@ -186,6 +196,37 @@ class FlutterMastgSecurityPlugin : FlutterPlugin, MethodCallHandler, ActivityAwa
             true
         } catch (e: Exception) {
             Log.e(TAG, "Failed to toggle screen protection", e)
+            false
+        }
+    }
+
+    private fun setOverlayProtection(enabled: Boolean): Boolean {
+        overlayProtectionEnabled = enabled
+        val currentActivity = activity ?: return false
+        return applyOverlayProtection(currentActivity, enabled)
+    }
+
+    // Flutter draws the whole UI in one view under the decor view, so
+    // protecting the decor view covers every screen (MASVS-PLATFORM-3).
+    private fun applyOverlayProtection(activity: Activity, enabled: Boolean): Boolean {
+        return try {
+            val window = activity.window
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                window.setHideOverlayWindows(enabled)
+            }
+            val root = window.decorView
+            root.filterTouchesWhenObscured = enabled
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                // Descendants inherit this, and events from Flutter's virtual
+                // accessibility nodes take it from their host view.
+                root.setAccessibilityDataSensitive(
+                    if (enabled) View.ACCESSIBILITY_DATA_SENSITIVE_YES
+                    else View.ACCESSIBILITY_DATA_SENSITIVE_AUTO
+                )
+            }
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to toggle overlay protection", e)
             false
         }
     }
@@ -255,6 +296,8 @@ class FlutterMastgSecurityPlugin : FlutterPlugin, MethodCallHandler, ActivityAwa
             val isVpnActive = vpnDetector.isVpnActive()
             val isDeveloperOptionsEnabled = developerOptionsDetector.isDeveloperOptionsEnabled()
             val isAdbEnabled = developerOptionsDetector.isAdbEnabled()
+            val isUntrustedAccessibilityServiceEnabled =
+                accessibilityServiceDetector.untrustedServicePackages().isNotEmpty()
 
             // Run all checks using delegated detectors
             if (isRooted) {
@@ -306,6 +349,17 @@ class FlutterMastgSecurityPlugin : FlutterPlugin, MethodCallHandler, ActivityAwa
                 )
             }
 
+            if (isUntrustedAccessibilityServiceEnabled) {
+                threats.add(
+                    mapOf(
+                        "code" to "UNTRUSTED_ACCESSIBILITY_SERVICE",
+                        "severity" to "high",
+                        "blocking" to false,
+                        "message" to "Untrusted accessibility service is enabled"
+                    )
+                )
+            }
+
             val installer = getInstallSource()
             if (installer !in TRUSTED_INSTALLERS && installer != "unknown") {
                  threats.add(mapOf("code" to "UNTRUSTED_INSTALL_SOURCE", "severity" to "low", "blocking" to false,
@@ -338,6 +392,7 @@ class FlutterMastgSecurityPlugin : FlutterPlugin, MethodCallHandler, ActivityAwa
                 "isVpnActive" to isVpnActive,
                 "isDeveloperOptionsEnabled" to isDeveloperOptionsEnabled,
                 "isAdbEnabled" to isAdbEnabled,
+                "isUntrustedAccessibilityServiceEnabled" to isUntrustedAccessibilityServiceEnabled,
                 "installSource" to installer,
                 "isFromTrustedSource" to (installer in TRUSTED_INSTALLERS),
                 "signatureSha256" to getSignatureSha256(),
@@ -428,19 +483,8 @@ class FlutterMastgSecurityPlugin : FlutterPlugin, MethodCallHandler, ActivityAwa
         }
     }
 
-    private fun getInstallSource(): String {
-        return try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                context.packageManager.getInstallSourceInfo(context.packageName)
-                    .installingPackageName ?: "unknown"
-            } else {
-                @Suppress("DEPRECATION")
-                context.packageManager.getInstallerPackageName(context.packageName) ?: "unknown"
-            }
-        } catch (_: Exception) {
-            "unknown"
-        }
-    }
+    private fun getInstallSource(): String =
+        context.packageManager.installerOf(context.packageName) ?: "unknown"
 
     // ==================== NATIVE METHODS (JNI Bridge) ====================
 
@@ -463,6 +507,7 @@ class FlutterMastgSecurityPlugin : FlutterPlugin, MethodCallHandler, ActivityAwa
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
         activity = binding.activity
+        reapplyOverlayProtection()
         startScreenRecordingDetection()
     }
 
@@ -473,7 +518,14 @@ class FlutterMastgSecurityPlugin : FlutterPlugin, MethodCallHandler, ActivityAwa
 
     override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) {
         activity = binding.activity
+        reapplyOverlayProtection()
         startScreenRecordingDetection()
+    }
+
+    // A recreated activity has a new window without the protection.
+    private fun reapplyOverlayProtection() {
+        val currentActivity = activity ?: return
+        if (overlayProtectionEnabled) applyOverlayProtection(currentActivity, true)
     }
 
     override fun onDetachedFromActivity() {
