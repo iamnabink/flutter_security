@@ -92,6 +92,7 @@ class _HomePageState extends State<HomePage> {
   DeviceSecurityInfo? _deviceInfo;
   bool _isLoading = false;
   bool _screenProtected = false;
+  bool _overlayProtected = false;
 
   @override
   void initState() {
@@ -158,7 +159,8 @@ class _HomePageState extends State<HomePage> {
         d.isProxyEnabled ||
         d.isVpnActive ||
         d.isDeveloperOptionsEnabled ||
-        d.isAdbEnabled;
+        d.isAdbEnabled ||
+        d.isUntrustedAccessibilityServiceEnabled;
   }
 
   Widget _buildStatusCard() {
@@ -267,6 +269,8 @@ class _HomePageState extends State<HomePage> {
                 _deviceInfo?.isDeveloperOptionsEnabled ?? false),
             _buildCheckItem(
                 'USB Debugging (ADB)', _deviceInfo?.isAdbEnabled ?? false),
+            _buildCheckItem('Untrusted Accessibility',
+                _deviceInfo?.isUntrustedAccessibilityServiceEnabled ?? false),
           ],
         ),
       ),
@@ -393,6 +397,28 @@ class _HomePageState extends State<HomePage> {
               value: _screenProtected,
               onChanged: _setScreenProtection,
             ),
+            SwitchListTile(
+              key: const Key('overlayProtectionSwitch'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Overlay protection'),
+              subtitle: const Text(
+                'Hide overlays, drop obscured taps, restrict accessibility',
+              ),
+              value: _overlayProtected,
+              onChanged: _setOverlayProtection,
+            ),
+            _buildActionButton(
+              'Untrusted Accessibility Services',
+              Icons.accessibility_new,
+              Colors.deepOrange,
+              _showUntrustedAccessibilityServices,
+            ),
+            const SizedBox(height: 8),
+            // Type here while an accessibility logger runs to check what it sees.
+            const TextField(
+              key: Key('sensitiveField'),
+              decoration: InputDecoration(labelText: 'Test sensitive field'),
+            ),
           ],
         ),
       ),
@@ -463,6 +489,27 @@ class _HomePageState extends State<HomePage> {
         : await FlutterMastgSecurity.disableScreenProtection();
     if (!mounted) return;
     setState(() => _screenProtected = ok ? enabled : _screenProtected);
+  }
+
+  Future<void> _setOverlayProtection(bool enabled) async {
+    final ok = enabled
+        ? await FlutterMastgSecurity.enableOverlayProtection()
+        : await FlutterMastgSecurity.disableOverlayProtection();
+    if (!mounted) return;
+    setState(() => _overlayProtected = ok ? enabled : _overlayProtected);
+  }
+
+  Future<void> _showUntrustedAccessibilityServices() async {
+    final packages =
+        await FlutterMastgSecurity.getUntrustedAccessibilityServices();
+    if (!mounted) return;
+    _showResultDialog(
+      packages.isEmpty ? 'None found' : 'Untrusted services',
+      packages.isEmpty
+          ? 'No untrusted accessibility service is enabled.'
+          : packages.join('\n'),
+      packages.isEmpty,
+    );
   }
 
   void _showResultDialog(String title, String message, bool success) {

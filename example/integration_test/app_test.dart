@@ -75,4 +75,33 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
   });
+
+  testWidgets('overlay protection can be turned on and off', (tester) async {
+    await openActions(tester);
+    final toggle = find.byKey(const Key('overlayProtectionSwitch'));
+    await tester.scrollUntilVisible(toggle, 200,
+        scrollable: find.byType(Scrollable).first);
+
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+  });
+
+  testWidgets('a clean device has no untrusted accessibility service',
+      (tester) async {
+    await openActions(tester);
+    final button = find.text('Untrusted Accessibility Services');
+    await tester.scrollUntilVisible(button, 200,
+        scrollable: find.byType(Scrollable).first);
+
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.text('None found'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'OK'));
+    await tester.pumpAndSettle();
+  });
 }
