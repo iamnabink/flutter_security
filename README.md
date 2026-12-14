@@ -298,6 +298,30 @@ How pinning behaves:
   pin matches.
 - Keep `allowOnFailure: false` in release builds.
 
+Get the pin of a live server:
+
+```bash
+openssl s_client -servername api.example.com -connect api.example.com:443 </dev/null 2>/dev/null \
+  | openssl x509 -pubkey -noout \
+  | openssl pkey -pubin -outform der \
+  | openssl dgst -sha256 -binary | base64
+```
+
+For the backup pin, generate a spare key pair, keep the private key offline,
+and pin its public key:
+
+```bash
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out backup.key
+openssl pkey -in backup.key -pubout -outform der | openssl dgst -sha256 -binary | base64
+```
+
+**Certificate renewal:** the pin is the server's *public key*, not the
+certificate. The server team must renew certificates with the **same private
+key** (certbot: `--reuse-key`; Let's Encrypt clients create a new key on each
+renewal by default). Moving to a new key (for example the backup key) needs an
+app release with that pin first, and time for users to update. Otherwise
+every installed app refuses to connect.
+
 ### Configuration Options Reference
 
 | Option | Type | Default | Description |
@@ -349,6 +373,23 @@ For debug builds:
 ```bash
 keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android | grep SHA256
 ```
+
+**Apps on Google Play:** with Play App Signing, Google re-signs your app, so
+installs from Play carry Google's **app signing key**, not your upload key.
+Copy its SHA-256 from Play Console → Test and release → App integrity → App
+signing → *App signing key certificate*. Use SHA-256, not SHA-1. List the
+upload key's SHA-256 too if you test release builds you signed yourself:
+
+```dart
+expectedSignatures: [
+  'APP_SIGNING_KEY_SHA256', // installs from Play
+  'UPLOAD_KEY_SHA256',      // your own release builds
+],
+```
+
+`verifySignature` runs on the device, so a hooked app can fake it. Treat it as
+an extra layer; the server-side check of the signing certificate in an
+attestation verdict is the one to rely on.
 
 Remove colons from the output and use in config:
 ```dart
@@ -490,6 +531,21 @@ try {
   // Fail closed: do not allow the high-risk operation.
 }
 ```
+
+#### Attestation: who does what
+
+An attestation token proves nothing until **your server** checks it. The
+plugin only fetches it.
+
+| Who | Does |
+|-----|------|
+| Plugin | Gets the token from App Attest (iOS) or Play Integrity (Android, planned) and maps failures to `AttestationException` codes |
+| Your app | Asks the server for a nonce, sends the token with the sensitive request, and fails closed on any error |
+| Your server | Issues single-use nonces, verifies the token with Apple or Google, checks the verdict (nonce, app id, signing certificate, device integrity) and allows or denies the request |
+
+Flow: server nonce → `requestAttestation(nonce:)` → token sent with the
+request → server verifies → allow or deny. Never decide on the device: a
+rooted or hooked phone can fake any local result.
 
 ### Device Info
 
