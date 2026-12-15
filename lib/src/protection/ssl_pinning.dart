@@ -10,7 +10,9 @@ import 'package:http/io_client.dart';
 
 /// SSL Certificate Pinning configuration
 class CertificatePinConfig {
-  /// Map of hostname to SHA-256 pin hashes (Base64 encoded)
+  /// Map of hostname to SHA-256 pin hashes (Base64 encoded).
+  ///
+  /// A host listed without any pin is refused, not left unpinned.
   final Map<String, List<String>> pins;
 
   /// Optional legacy certificate bytes by hostname.
@@ -60,6 +62,8 @@ class CertificatePinConfig {
         final data = await rootBundle.load(entry.value);
         loaded[entry.key] = data.buffer.asUint8List();
       } catch (e) {
+        // Keep the host listed: it must be refused, not left unpinned.
+        loaded[entry.key] = Uint8List(0);
         developer.log(
           'Failed loading certificate asset for ${entry.key}: ${entry.value} ($e)',
           name: 'SSLPinning',
@@ -395,21 +399,32 @@ class _PinnedConnector {
 }
 
 class _PinnedCertificateValidator {
-  final CertificatePinConfig _config;
+  final Map<String, List<String>> _pins;
+  final Map<String, Uint8List> _legacyCertificates;
 
-  _PinnedCertificateValidator(this._config);
+  _PinnedCertificateValidator(CertificatePinConfig config)
+      : _pins = _byHost(config.pins),
+        _legacyCertificates = _byHost(config.legacyCertificates);
 
+  static String _normalize(String host) => host.toLowerCase().trim();
+
+  static Map<String, T> _byHost<T>(Map<String, T> map) => {
+        for (final entry in map.entries) _normalize(entry.key): entry.value,
+      };
+
+  /// Whether [host] is configured, even with an empty list: [matches] then
+  /// refuses it.
   bool hasPins(String host) {
-    final normalizedHost = host.toLowerCase().trim();
-    return (_config.pins[normalizedHost]?.isNotEmpty ?? false) ||
-        _config.legacyCertificates.containsKey(normalizedHost);
+    final normalizedHost = _normalize(host);
+    return _pins.containsKey(normalizedHost) ||
+        _legacyCertificates.containsKey(normalizedHost);
   }
 
   /// Whether [cert] matches one of the pins configured for [host].
   bool matches(X509Certificate cert, String host) {
-    final normalizedHost = host.toLowerCase().trim();
-    final pins = _config.pins[normalizedHost] ?? const <String>[];
-    final legacyCert = _config.legacyCertificates[normalizedHost];
+    final normalizedHost = _normalize(host);
+    final pins = _pins[normalizedHost] ?? const <String>[];
+    final legacyCert = _legacyCertificates[normalizedHost];
 
     try {
       final spki = _extractSubjectPublicKeyInfo(cert.der);

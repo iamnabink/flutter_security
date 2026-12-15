@@ -170,6 +170,35 @@ void main() {
     expect(await get(config), 'ok');
   });
 
+  test('pins a host written with upper-case letters', () async {
+    if (skipReason != null) return markTestSkipped(skipReason!);
+    const config = CertificatePinConfig(pins: {
+      'LocalHost': ['AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='],
+    });
+
+    await expectLater(get(config), throwsA(isA<HandshakeException>()));
+  });
+
+  test('refuses a host listed without any pin', () async {
+    if (skipReason != null) return markTestSkipped(skipReason!);
+    const config = CertificatePinConfig(pins: {'localhost': []});
+
+    await expectLater(get(config), throwsA(isA<HandshakeException>()));
+  });
+
+  test('refuses a host whose certificate asset is missing', () async {
+    if (skipReason != null) return markTestSkipped(skipReason!);
+    TestWidgetsFlutterBinding.ensureInitialized();
+    // The test binding replaces HttpClient with a fake that answers 400.
+    HttpOverrides.global = null;
+    final config = await CertificatePinConfig.fromAssetCertificates(
+      pins: const {},
+      certificateAssetPaths: const {'localhost': 'assets/missing.der'},
+    );
+
+    await expectLater(get(config), throwsA(isA<HandshakeException>()));
+  });
+
   test('refuses an untrusted certificate even when its key is pinned',
       () async {
     if (skipReason != null) return markTestSkipped(skipReason!);

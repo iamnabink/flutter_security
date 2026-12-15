@@ -450,34 +450,18 @@ class FlutterMastgSecurityPlugin : FlutterPlugin, MethodCallHandler, ActivityAwa
         return (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
     }
 
+    // Nothing is logged here: logcat must not show which check ran or the
+    // fingerprints it compared.
     private fun verifySignature(expectedSignatures: List<String>): Boolean {
-        Log.d(TAG, "verifySignature called with expected: $expectedSignatures")
-        if (expectedSignatures.isEmpty()) {
-            Log.d(TAG, "verifySignature: Expected signatures list is empty, returning true")
-            return true
+        if (expectedSignatures.isEmpty()) return true
+        val actualSignature = getSignatureSha256() ?: return false
+        return expectedSignatures.any {
+            it.replace(":", "").equals(actualSignature, ignoreCase = true)
         }
-        val actualSignature = getSignatureSha256()
-        Log.d(TAG, "verifySignature: Fetched actual signature: $actualSignature")
-        
-        if (actualSignature == null) {
-            Log.e(TAG, "verifySignature: Failed to retrieve actual signature, returning false")
-            return false
-        }
-
-        val result = expectedSignatures.any { expected ->
-            val normalizedExpected = expected.replace(":", "")
-            val isMatch = normalizedExpected.equals(actualSignature, ignoreCase = true)
-            Log.d(TAG, "verifySignature: Comparing '$normalizedExpected' vs '$actualSignature' -> Match: $isMatch")
-            isMatch
-        }
-        
-        Log.d(TAG, "verifySignature: Final Verification Result: $result")
-        return result
     }
 
     @Suppress("DEPRECATION", "PackageManagerGetSignatures")
     private fun getSignatureSha256(): String? {
-        Log.d(TAG, "getSignatureSha256 called")
         return try {
             val packageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 context.packageManager.getPackageInfo(
@@ -497,19 +481,12 @@ class FlutterMastgSecurityPlugin : FlutterPlugin, MethodCallHandler, ActivityAwa
                 packageInfo.signatures?.firstOrNull()
             }
 
-            if (signature == null) {
-                 Log.e(TAG, "getSignatureSha256: Signature object is null in PackageInfo")
-            }
-
             signature?.let {
                 val md = MessageDigest.getInstance("SHA-256")
                 val digest = md.digest(it.toByteArray())
-                val hexSignature = digest.joinToString("") { byte -> "%02X".format(byte) }
-                Log.d(TAG, "getSignatureSha256: Computed SHA-256: $hexSignature")
-                hexSignature
+                digest.joinToString("") { byte -> "%02X".format(byte) }
             }
         } catch (e: Exception) {
-            Log.e(TAG, "getSignatureSha256: Error computing signature", e)
             null
         }
     }

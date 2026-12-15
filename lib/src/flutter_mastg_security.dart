@@ -6,6 +6,7 @@ import 'models/device_security_info.dart';
 import 'models/security_config.dart';
 import 'models/security_status.dart';
 import 'models/security_threat.dart';
+import 'protection/screen_protection.dart';
 
 /// Main entry point for Flutter MASTG Security features
 ///
@@ -132,12 +133,13 @@ class FlutterMastgSecurity {
   /// Android: uses FLAG_SECURE (prevents screenshots/recording).
   /// iOS: best-effort masking when capture is detected.
   static Future<bool> enableScreenProtection() {
-    return _platform.enableScreenProtection();
+    return ScreenProtection.setWholeApp(true);
   }
 
-  /// Disable screenshot and screen-recording protection.
+  /// Undo [enableScreenProtection]. Protection stays on while a
+  /// `ScreenProtectionScope` is mounted.
   static Future<bool> disableScreenProtection() {
-    return _platform.disableScreenProtection();
+    return ScreenProtection.setWholeApp(false);
   }
 
   /// Protect the app against UI redressing (overlay/tapjacking) and

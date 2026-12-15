@@ -1,14 +1,16 @@
 import 'package:flutter/widgets.dart';
 
-import '../flutter_mastg_security.dart';
+import '../protection/screen_protection.dart';
 
 /// Enables screen protection while [child] is mounted.
 ///
-/// Use this for page-specific protection.
+/// Use this for page-specific protection. Protection goes off only when no
+/// other scope is mounted and `enableScreenProtection()` is not active.
 class ScreenProtectionScope extends StatefulWidget {
   final Widget child;
 
-  /// If true, disable protection automatically on dispose.
+  /// If false, protection stays on for the whole app after dispose, until
+  /// `disableScreenProtection()`.
   final bool disableOnDispose;
 
   const ScreenProtectionScope({
@@ -25,15 +27,12 @@ class _ScreenProtectionScopeState extends State<ScreenProtectionScope> {
   @override
   void initState() {
     super.initState();
-    // Fire-and-forget; protection state is owned by platform.
-    FlutterMastgSecurity.enableScreenProtection();
+    ScreenProtection.addPage();
   }
 
   @override
   void dispose() {
-    if (widget.disableOnDispose) {
-      FlutterMastgSecurity.disableScreenProtection();
-    }
+    ScreenProtection.removePage(keepProtection: !widget.disableOnDispose);
     super.dispose();
   }
 

@@ -47,6 +47,7 @@ nothing until your server verifies it: follow the
 - [Screen Protection](#screen-protection)
 - [Overlay Protection](#overlay-protection)
 - [Security Features](#security-features)
+- [Known Limitations and Recommendations](#known-limitations-and-recommendations)
 - [Examples](#examples)
 - [Threat Codes](#threat-codes)
 
@@ -114,7 +115,7 @@ Add to your `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  flutter_mastg_security: ^1.3.0
+  flutter_mastg_security: ^1.3.1
 ```
 
 Or run:
@@ -353,6 +354,8 @@ How pinning behaves:
   without locking users out. Publish the new pin in an app release **before**
   the server switches keys.
 - Connections to pinned hosts through an HTTP proxy are refused.
+- A host listed with an empty pin list, or whose certificate asset can't be
+  loaded, is refused. Host names are not case-sensitive.
 - A certificate that fails normal OS validation is never accepted because its
   pin matches.
 - Keep `allowOnFailure: false` in release builds.
@@ -514,7 +517,7 @@ covers only the token itself.
 
 | Step | Who | What |
 |------|-----|------|
-| 1 | You, once | Play Console: link a Google Cloud project |
+| 1 | You, once | Google Cloud and Play Console: enable the API, link the project, create a service account |
 | 2 | You, once | Xcode / Apple Developer: App Attest capability and entitlement |
 | 3 | Server | Endpoint that issues single-use nonces |
 | 4 | App | Get a nonce, call `requestAttestation`, send the token with the sensitive request |
@@ -528,31 +531,168 @@ result, and the server is the only place a check can't be skipped.
 
 ### 1. Android: Play Console setup
 
-1. Play Console → Test and release → App integrity → **Play Integrity API**:
-   link a Google Cloud project, and enable the Play Integrity API in it.
-2. In that Cloud project, create a service account for your server.
-3. Pass `cloudProjectNumber` to `configure()` if the app is not distributed
+Direct links (sign in, then check that the right project or app is selected):
+
+| What you need | Where |
+|---|---|
+| Google Cloud project | [Create a project](https://console.cloud.google.com/projectcreate) |
+| Play Integrity API enabled | [Play Integrity API](https://console.cloud.google.com/apis/library/playintegrity.googleapis.com) → **Enable**. Once enabled, see usage on its [API page](https://console.cloud.google.com/apis/api/playintegrity.googleapis.com/) |
+| Cloud **project number** (digits, not the project ID) | [Cloud console welcome page](https://console.cloud.google.com/welcome) |
+| Cloud project linked to the app | [Protected with Play](https://play.google.com/console/developers/app/protect-with-play) |
+| Service account for your server | [Service accounts](https://console.cloud.google.com/iam-admin/serviceaccounts) |
+| More quota | [Quota request form](https://support.google.com/googleplay/android-developer/contact/piaqr) |
+
+1. Create or pick a Google Cloud project and enable the **Play Integrity API**
+   in it.
+2. Link that project to your app: Play Console → your app → **Protected with
+   Play** → Play Integrity API → **Get started** → **Link Cloud project**.
+   Linking also enables the API if you skipped step 1.
+3. In the **same** Cloud project, create a service account for your server.
+   This is the only credential you need: Play Integrity doesn't use an API
+   key. If your server runs on Google Cloud, attach the service account to it.
+   Otherwise create a JSON key (service account → **Keys** → **Add key**) and
+   keep it in your server's secret store. **Never put it in the app or in git.**
+4. Pass `cloudProjectNumber` to `configure()` if the app is not distributed
    through Google Play or its Cloud project is not linked in Play Console.
-   Otherwise it is optional.
-4. Note the **app signing key** SHA-256 (Play Console → App integrity → App
+   Otherwise it is optional. The number is not a secret.
+5. Note the **app signing key** SHA-256 (Play Console → App integrity → App
    signing). Your server compares it in step 5. It is not your upload key.
 
 The plugin uses a *classic* request (`com.google.android.play:integrity`
-1.4.0, added for you). Classic requests have a daily quota, 10,000 per app by
-default; you can ask Google for more.
+1.4.0, added for you). By default an app gets 10,000 token requests and
+10,000 token decryptions a day. To ask for more, link the Cloud project first:
+Google rejects requests from unlinked projects, and review can take a week.
+
+Google's docs: [setup](https://developer.android.com/google/play/integrity/setup),
+[classic requests](https://developer.android.com/google/play/integrity/classic).
 
 ### 2. iOS: App Attest setup
 
-1. In the [Apple Developer Portal](https://developer.apple.com), enable App
-   Attest for your App ID.
+App Attest has no API to enable in a console and no key to download. It needs
+only a registered App ID and an entitlement. (The `.p8` keys in the developer
+portal are for other services, such as DeviceCheck and push.)
+
+1. In the Apple Developer portal, open
+   [Identifiers](https://developer.apple.com/account/resources/identifiers/list),
+   select your App ID and enable **App Attest**.
 2. In Xcode: **Signing & Capabilities** → **+ Capability** → **App Attest**.
 3. Set `com.apple.developer.devicecheck.appattest-environment` to
-   `production` in the release entitlements. The default, `development`,
-   gives tokens your production server must reject.
-4. Note your **Team ID** and **bundle ID**: the server checks them in step 6.
+   `production` in the release entitlements. TestFlight, App Store and
+   enterprise builds always use production. Builds run from Xcode use the
+   `development` sandbox unless you set this, and your production server must
+   reject sandbox tokens.
+4. Note your **Team ID** ([Membership details](https://developer.apple.com/account))
+   and **bundle ID**: the server checks them in step 6.
+5. For your server, download the
+   [Apple App Attestation Root CA](https://www.apple.com/certificateauthority/Apple_App_Attestation_Root_CA.pem)
+   (listed on [Apple Private PKI](https://www.apple.com/certificateauthority/private/)).
+
+Apple's docs:
+[establishing your app's integrity](https://developer.apple.com/documentation/devicecheck/establishing-your-app-s-integrity),
+[preparing to use App Attest](https://developer.apple.com/documentation/devicecheck/preparing-to-use-the-app-attest-service).
 
 App Attest needs iOS 14+ and a real device; the simulator always fails with
 `SERVICE_UNAVAILABLE`.
+
+#### What to give your backend team
+
+| | Android (Play Integrity) | iOS (App Attest) |
+|---|---|---|
+| App identity | Package name | App ID: `TEAMID.bundle.id` |
+| Credential | Service account in the linked Cloud project. **Secret:** share a JSON key only through a secret manager, never by chat or email | None: there is no key or JSON file |
+| Certificate | SHA-256 of the app signing key | [Apple App Attestation Root CA](https://www.apple.com/certificateauthority/Apple_App_Attestation_Root_CA.pem) |
+| Accept | `PLAY_RECOGNIZED` | The `production` environment (TestFlight and App Store builds) |
+| Store | Issued nonces | Issued nonces, and for each `keyId` its public key and counter |
+| Guide | [Step 5](#5-server-verify-an-android-token) | [Step 6](#6-server-verify-an-ios-token) |
+
+- Send one row of values per app: each flavor has its own package name and
+  bundle ID, and flavors can belong to different Apple teams. Enable App Attest
+  for every App ID, in each team.
+- Use a service account made only for Play Integrity. Don't reuse a broad one
+  such as `firebase-adminsdk`.
+- One nonce endpoint (step 3) can serve both platforms.
+
+#### For the backend team: what to build
+
+Send your backend team a link to this section, with the values from the table
+above.
+
+**Both platforms**
+
+1. `POST /attestation/nonce`: returns a single-use nonce that expires within a
+   few minutes ([step 3](#3-server-issue-a-nonce)).
+2. Each sensitive endpoint (login on a new device, device binding, transfers,
+   PIN change) accepts `platform` and `token`, and on iOS also `keyId` and
+   `isAttestation`. A missing token is a failure.
+3. Use up the nonce, verify the token for its platform, and continue only if
+   every check passes ([step 7](#7-server-decide)).
+
+**Android: Google Play Integrity**
+
+1. Load the service account from your secret store and get an access token with
+   the scope `https://www.googleapis.com/auth/playintegrity`.
+2. Call `decodeIntegrityToken`, then check the answer
+   ([step 5](#5-server-verify-an-android-token)). Treat an error or timeout
+   from Google as "not verified", never as a pass.
+
+| Google guide | Use it for |
+|---|---|
+| [Create a service account](https://cloud.google.com/iam/docs/service-accounts-create) | The server's credential |
+| [Manage service account keys](https://cloud.google.com/iam/docs/best-practices-for-managing-service-account-keys) | Storing the JSON key safely, or avoiding one |
+| [OAuth for service accounts](https://developers.google.com/identity/protocols/oauth2/service-account) | Getting the access token |
+| [Classic requests](https://developer.android.com/google/play/integrity/classic) | Decrypting and verifying the token this plugin sends |
+| [Integrity verdicts](https://developer.android.com/google/play/integrity/verdicts) | What each field in the answer means |
+| [Java client library](https://github.com/googleapis/google-api-java-client-services/tree/main/clients/google-api-services-playintegrity/v1) | Calling the API from Java or Kotlin |
+
+**iOS: Apple App Attest**
+
+1. There is no Apple API to call for these checks and no key to load. Your
+   server verifies the token itself, using Apple's root certificate.
+2. `isAttestation: true`: verify the attestation and store its `keyId`, public
+   key and counter. `isAttestation: false`: verify the signature with the
+   stored key ([step 6](#6-server-verify-an-ios-token)).
+
+| Apple guide | Use it for |
+|---|---|
+| [Validating apps that connect to your server](https://developer.apple.com/documentation/devicecheck/validating-apps-that-connect-to-your-server) | Every check, in order |
+| [Attestation object validation guide](https://developer.apple.com/documentation/devicecheck/attestation-object-validation-guide) | Testing your code against Apple's example |
+| [App Attestation Root CA](https://www.apple.com/certificateauthority/Apple_App_Attestation_Root_CA.pem) | Checking the certificate chain |
+| [Assessing fraud risk](https://developer.apple.com/documentation/devicecheck/assessing-fraud-risk) | Optional: how many keys one device has created |
+
+#### Check your setup
+
+**Android**
+
+- [ ] **The right Cloud project is linked.** Open
+  [Play Integrity API settings](https://play.google.com/console/developers/app/app-integrity/integrity-api-settings)
+  (Play Console → your app → Protected with Play → Play Integrity API) and
+  read the linked Cloud project. If none is shown, choose **Link Cloud
+  project**. Sharing a Google account or using Firebase doesn't link it.
+- [ ] **The service account is in that project.** `project_id` in its JSON key
+  is the linked project's ID.
+- [ ] **The project number matches.** `cloudProjectNumber`, if you set it, is
+  the linked project's number, shown on the
+  [Cloud console welcome page](https://console.cloud.google.com/welcome). For a
+  Firebase project it is also `project_info.project_number` in
+  `google-services.json`.
+- [ ] **The API is on.** The
+  [Play Integrity API page](https://console.cloud.google.com/apis/library/playintegrity.googleapis.com)
+  shows it as enabled for that project.
+- [ ] **The service account has no broad access.** Find its email on the
+  [IAM page](https://console.cloud.google.com/iam-admin/iam). If it is listed
+  with Owner, Editor or another broad role, remove that role.
+- [ ] **The signing key is Google's.** `expectedSignatures` and your server
+  both contain the SHA-256 under App integrity → App signing. If Play re-signs
+  your app and only your upload key is listed, the signature check blocks every
+  Play install.
+
+**iOS**
+
+- [ ] **App Attest is on** for each App ID, under
+  [Identifiers](https://developer.apple.com/account/resources/identifiers/list)
+  in the team that owns it.
+- [ ] **The App ID matches.** Your server's `TEAMID.bundle.id` is the same as
+  `DEVELOPMENT_TEAM` and `PRODUCT_BUNDLE_IDENTIFIER` in Xcode for that flavor.
 
 ### 3. Server: issue a nonce
 
@@ -637,8 +777,8 @@ Then check `tokenPayloadExternal`:
 
 iOS sends two kinds of token, told apart by `isAttestation`. In both, the
 plugin's *client data hash* is the SHA-256 of the nonce string (UTF-8). Follow
-Apple's *Validating apps that connect to your server*, or use a maintained
-library that does.
+Apple's [Validating apps that connect to your server](https://developer.apple.com/documentation/devicecheck/validating-apps-that-connect-to-your-server),
+or use a maintained library that does.
 
 **Attestation** (first call on an install, `isAttestation: true`). Decode the
 CBOR object, then check:
@@ -652,6 +792,8 @@ CBOR object, then check:
 - The counter is 0, and the environment (`aaguid`) is `appattest`, not
   `appattestdevelop`, in production.
 - The nonce is the one you issued and is still unused (mark it used).
+- Apple also lists `apple_validation_category_01` (2 is TestFlight, 4 is the App
+  Store) and `apple_bundle_version_01`, in the extensions of `authData`.
 
 Then store the public key and a counter of 0 for that `keyId`.
 
@@ -664,9 +806,19 @@ Then store the public key and a counter of 0 for that `keyId`.
   the new counter.
 - The nonce is the one you issued and is still unused.
 
+**Known limitation:** the plugin saves the key on the device as soon as Apple
+attests it, before your server has confirmed it. If that first request never
+reaches your server, or your server refuses it, later calls send assertions
+for a `keyId` your server doesn't know, until the app is reinstalled. Log
+unknown `keyId`s so you can spot this, and keep refusing them: an assertion
+alone doesn't prove the key is genuine.
+
 The key belongs to the app install, not the user: a reinstall or a new phone
 sends a fresh attestation, so accept new keys for an existing user (and treat
-it like a new device if that matters to you).
+it like a new device if that matters to you). The plugin keeps one key per
+install, so two users on the same phone send the same `keyId`. Apple advises
+one key per user: when a key is already linked to another user, ask for a
+stronger step such as OTP.
 
 ### 7. Server: decide
 
@@ -850,6 +1002,9 @@ ScreenProtectionScope(
 )
 ```
 
+Closing the page turns protection off only when no other protected page is
+open and app-wide protection is not on.
+
 - **Android:** `FLAG_SECURE` blocks screenshots and recording and hides the
   app-switcher preview.
 - **iOS:** iOS has no `FLAG_SECURE`. The plugin draws the app inside a secure
@@ -1006,6 +1161,41 @@ Detects HTTP proxies that could intercept traffic:
 - iOS's own `utun` interfaces (iCloud Private Relay, system services) and the
   carrier `ipsec` tunnel used by Wi-Fi calling and VoLTE are not reported as a
   VPN
+
+---
+
+## Known Limitations and Recommendations
+
+Read this before you ship. These are current behaviors of the plugin, most
+severe first, with what your app should do about each.
+
+| Severity | Behavior | What to do |
+|---|---|---|
+| **High** | Every on-device check can be bypassed on a rooted or hooked phone | Verify attestation on your server before login, device binding and money movement, and fail closed ([guide](#attestation-integration-guide)) |
+| **High** | `runSecurityCheck()` doesn't check the app signature, even when `expectedSignatures` is set in `SecurityConfig` | Call `verifySignature()` yourself and block when it returns `false` |
+| **High** | On Android, `verifySignature()` returns `true` for an **empty** list | Treat an empty list as a failure in release builds (example below) |
+| **High** | If Play signs your app with its own key and you list only your upload key, every Play install fails the signature check | List every certificate Play Console shows under App signing, plus your upload key for builds you install yourself. Test once from a Play testing track |
+| **Medium** | If the Android native library can't load, the native part of the root, emulator, debugger, hooking, proxy and VPN checks reports "nothing found" | Keep the [R8 rules](#4-proguard--r8), test a release build on a real phone, and rely on attestation |
+| **Medium** | `runSecurityCheck()` is a one-time check: a VPN, proxy or hooking tool can start later | Run it again when the app returns to the foreground and before sensitive actions |
+| **Medium** | iOS saves the App Attest key before your server has confirmed it | See the known limitation in [step 6](#6-server-verify-an-ios-token) |
+| **Medium** | An accessibility service installed from a trusted store isn't reported, and auto-clickers are available there | Don't read "nothing found" as "safe"; confirm high-risk actions another way |
+| **Low** | `EncryptedString` is XOR obfuscation, not encryption | Never use it for secrets |
+| **Low** | Threat codes tell an attacker which check fired | Show customers a generic message, and name only what they can fix, such as a VPN |
+
+Signature check that fails closed on Android:
+
+```dart
+Future<bool> hasTrustedSignature(List<String> signatures) async {
+  // iOS takes no fingerprint list; it checks the code signature instead.
+  if (Platform.isIOS) {
+    return FlutterMastgSecurity.verifySignature(expectedSignatures: const []);
+  }
+  return signatures.isNotEmpty &&
+      await FlutterMastgSecurity.verifySignature(
+        expectedSignatures: signatures,
+      );
+}
+```
 
 ---
 

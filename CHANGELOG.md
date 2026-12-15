@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.3.1
+
+* **SSL pinning fails closed** on configuration mistakes that used to leave a
+  host unpinned without any error:
+  * a host listed with an empty pin list is refused;
+  * a host whose certificate asset can't be loaded
+    (`CertificatePinConfig.fromAssetCertificates`) is refused;
+  * host names in `pins` and `legacyCertificates` are no longer
+    case-sensitive.
+  * **Behavior change:** to leave a host unpinned, remove it from the config.
+    `allowOnFailure: true` (dev only) still connects.
+* **`ScreenProtectionScope` no longer drops protection that is still needed:**
+  closing a protected page keeps app-wide protection on, and replacing one
+  protected page with another (`pushReplacement`) keeps the new page protected.
+* Android: `verifySignature` no longer writes the check name and the expected
+  and actual certificate fingerprints to logcat.
+* Android: the native checks log nothing in release builds. They used to write
+  what they found (emulator file, `su` path, Frida port, VPN interface) to
+  logcat.
+* README: the Attestation Integration Guide now links straight to the Google
+  Cloud, Play Console and Apple Developer pages for enabling the APIs and
+  getting the project number, service account and root certificate. It also
+  lists what to give your backend team, what they need to build for Google and
+  Apple with links to the official guides, a setup checklist, and a known
+  limitation of the saved App Attest key.
+* README: new **Known Limitations and Recommendations** section: current
+  behaviors to plan for, by severity, with what your app should do. No code
+  changed for these.
+
 ## 1.3.0
 
 * **Play Integrity attestation (Android):** `requestAttestation(nonce:)` now
